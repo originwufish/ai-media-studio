@@ -229,6 +229,26 @@ const RULES = [
   [/^加载失败：(.+)$/, "Failed to load: $1", "載入失敗：$1"],
   [/^音色库加载失败：(.+)$/, "Failed to load voices: $1", "音色庫載入失敗：$1"],
   [/^示例加载失败$/, "Failed to load examples", "範例載入失敗"],
+  /* 12/8 单文件版：筛选按钮把标签和计数拼成一个文本节点 */
+  [/^全部 · (\d+)$/, "All · $1", "全部 · $1"],
+  [/^UI 与界面 · (\d+)$/, "UI & Interfaces · $1", "UI 與介面 · $1"],
+  [/^海报与排版 · (\d+)$/, "Posters & Typography · $1", "海報與排版 · $1"],
+  [/^摄影与写实 · (\d+)$/, "Photography & Realism · $1", "攝影與寫實 · $1"],
+  [/^图表与信息可视化 · (\d+)$/, "Charts & Infographics · $1", "圖表與資訊視覺化 · $1"],
+  [/^插画与艺术 · (\d+)$/, "Illustration & Art · $1", "插畫與藝術 · $1"],
+  [/^商品与电商 · (\d+)$/, "E-commerce & Product · $1", "商品與電商 · $1"],
+  [/^其他应用场景 · (\d+)$/, "Other Use Cases · $1", "其他應用場景 · $1"],
+  [/^品牌与标志 · (\d+)$/, "Brand & Logos · $1", "品牌與標誌 · $1"],
+  [/^人物与角色 · (\d+)$/, "Characters & People · $1", "人物與角色 · $1"],
+  [/^历史与古风题材 · (\d+)$/, "History & Classical Themes · $1", "歷史與古風題材 · $1"],
+  [/^场景与叙事 · (\d+)$/, "Scenes & Storytelling · $1", "場景與敘事 · $1"],
+  [/^建筑与空间 · (\d+)$/, "Architecture & Spaces · $1", "建築與空間 · $1"],
+  [/^文档与出版物 · (\d+)$/, "Documents & Publishing · $1", "文件與出版物 · $1"],
+  [/^文生视频 · (\d+)$/, "Text to Video · $1", "文生影片 · $1"],
+  [/^单图生视频 · (\d+)$/, "Image to Video · $1", "單圖生影片 · $1"],
+  [/^首尾帧生视频 · (\d+)$/, "First & Last Frame · $1", "首尾幀生影片 · $1"],
+  [/^全能参考 · (\d+)$/, "Full Reference · $1", "全能參考 · $1"],
+  [/^共 (\d+) 个示例，点击展开$/, "Show all $1 examples", "共 $1 個範例，點擊展開"],
 ];
 
 let lang = "zh-CN";
