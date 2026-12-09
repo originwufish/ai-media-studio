@@ -92,6 +92,9 @@ body.i18n-fade .taskbar .th{opacity:.25}
   color:var(--ink-2);cursor:pointer;text-align:left;transition:background-color .13s,color .13s;white-space:nowrap}
 .lang-menu button:hover{background:var(--card-2);color:var(--ink)}
 .lang-menu button.on{color:var(--ink);font-weight:600}
+.lang-menu button i{font-style:normal;font:10px/1 var(--mono);color:var(--ink-3);letter-spacing:.04em}
+.lang-btn svg{opacity:.8}
+.lang-btn:hover svg{opacity:1}
 .icon-btn{width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:none;
   color:var(--ink-2);display:grid;place-items:center;cursor:pointer;flex:none;
   transition:background-color .16s var(--ease),color .16s var(--ease)}

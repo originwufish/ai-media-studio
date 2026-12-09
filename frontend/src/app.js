@@ -1,12 +1,15 @@
-/* app.js — 单文件应用（由原 part 模块合并；i18n/语言切换已移除，保留主题）。 */
+/* app.js — 单文件应用；界面文案走 i18n.js（三语运行时切换），本文件只保留业务。
+ * 动态写入的中文用 setI18nText(el, zh) 记录源文本，切换语言时随源重翻。 */
 import "./style.css";
+import { t, initI18n, setI18nText } from "./i18n.js";
 
 const $ = id => document.getElementById(id);
 
 function toast(msg, ok = true){
   const d = document.createElement("div");
   d.className = "toast" + (ok ? "" : " err");
-  d.textContent = msg;
+  d.setAttribute("data-no-i18n", "");
+  d.textContent = t(msg);
   $("toasts").appendChild(d);
   setTimeout(() => d.remove(), 3600);
 }
@@ -161,7 +164,7 @@ function renderExFilter(){
   exList.forEach(x => { counts[x.cat] = (counts[x.cat] || 0) + 1; });
   box.innerHTML = EX_CATS.map(([id, label]) => {
     const c = id === "all" ? exList.length : (counts[id] || 0);
-    return `<button data-cat="${id}" class="${exFilter === id ? "on" : ""}">${label}${c ? " · " + c : ""}</button>`;
+    return `<button data-cat="${id}" class="${exFilter === id ? "on" : ""}"><span class="lb">${label}</span><span class="ct">${c ? " · " + c : ""}</span></button>`;
   }).join("");
   box.querySelectorAll("button").forEach(b => b.addEventListener("click", () => { exFilter = b.dataset.cat; exShown = EX_PAGE; renderExFilter(); renderExGrid(); }));
 }
@@ -227,6 +230,7 @@ function openExDialog(id){
   closeExDialog();
   const tags = (Array.isArray(x.styles) && x.styles.length ? x.styles : (x.cat ? [x.cat] : [])).slice(0, 6);
   const src = x.sourceUrl || x.githubUrl;
+  const text = (x.prompt || x.promptPreview || "").trim();
   const d = document.createElement("div");
   d.className = "ex-dialog";
   d.innerHTML = `
@@ -237,7 +241,7 @@ function openExDialog(id){
         <div class="info">
           <div class="meta">${tags.map(t => `<span class="tag">${esc(t)}</span>`).join("")}</div>
           <div class="plab">原始提示词</div>
-          <pre>${esc(x.prompt || x.promptPreview || "（这条没有记录提示词）")}</pre>
+          ${text ? `<pre data-no-i18n>${esc(text)}</pre>` : `<p class="plab" data-i18n-src="（这条没有记录提示词）">（这条没有记录提示词）</p>`}
         </div>
       </div>
       <div class="ft">
@@ -248,7 +252,6 @@ function openExDialog(id){
     </div>`;
   d.querySelector(".x").onclick = closeExDialog;
   d.addEventListener("click", (e) => { if (e.target === d) closeExDialog(); });
-  const text = (x.prompt || x.promptPreview || "").trim();
   const fill = d.querySelector("#exd-fill");
   if (fill) fill.onclick = () => {
     const ta = $("t2i-prompt");
@@ -309,8 +312,8 @@ function renderVexFilter(){
   const counts = {};
   vexList.forEach(x => { counts[x.cat] = (counts[x.cat] || 0) + 1; });
   const cats = [...new Set(vexList.map(x => x.cat))];
-  box.innerHTML = `<button data-cat="all" class="${vexFilter === "all" ? "on" : ""}">全部 · ${vexList.length}</button>` +
-    cats.map(c => `<button data-cat="${c}" class="${vexFilter === c ? "on" : ""}">${esc(c)} · ${counts[c]}</button>`).join("");
+  box.innerHTML = `<button data-cat="all" class="${vexFilter === "all" ? "on" : ""}"><span class="lb">全部</span><span class="ct"> · ${vexList.length}</span></button>` +
+    cats.map(c => `<button data-cat="${esc(c)}" class="${vexFilter === c ? "on" : ""}"><span class="lb">${esc(c)}</span><span class="ct"> · ${counts[c]}</span></button>`).join("");
   box.querySelectorAll("button").forEach(b => b.addEventListener("click", () => { vexFilter = b.dataset.cat; vexShown = EX_PAGE; renderVexFilter(); renderVexGrid(); }));
 }
 function renderVexGrid(){
@@ -321,7 +324,7 @@ function renderVexGrid(){
   const list = all.slice(0, shown);
   grid.innerHTML = list.map(x => exCardHtml(x, "vex")).join("") +
     (shown < total ? `<button class="ex-more" id="vex-more" aria-label="加载更多"><span class="bar"><i style="width:${Math.round(shown / total * 100)}%"></i></span><span class="tx"><b>${shown} / ${total}</b><em>加载更多</em></span></button>` : "");
-  bindExGrid(grid, "vex", () => openVexDialog);
+  bindExGrid(grid, "vex", openVexDialog);
   const more = grid.querySelector("#vex-more");
   if (more) more.addEventListener("click", () => { vexShown += EX_PAGE; renderVexGrid(); });
   /* 缩略图悬停自动播放视频，移开暂停 */
@@ -348,6 +351,7 @@ function openVexDialog(id){
   const refs = (x.images || []).slice(0, 3).map(u => `<img src="${u}" alt="参考图" loading="lazy"/>`).join("");
   const durTag = x.dur ? `<span class="tag">${x.dur}s</span>` : "";
   const aspTag = (x.aspect && x.aspect !== "auto") ? `<span class="tag">${x.aspect}</span>` : "";
+  const text = (x.prompt || x.title || "").trim();
   const d = document.createElement("div");
   d.className = "ex-dialog";
   d.innerHTML = `
@@ -361,7 +365,7 @@ function openVexDialog(id){
         <div class="info">
           <div class="meta"><span class="tag">${esc(x.cat)}</span>${durTag}${aspTag}</div>
           <div class="plab">原始提示词</div>
-          <pre>${esc(x.prompt || x.title || "（这条没有记录提示词）")}</pre>
+          ${text ? `<pre data-no-i18n>${esc(text)}</pre>` : `<p class="plab" data-i18n-src="（这条没有记录提示词）">（这条没有记录提示词）</p>`}
         </div>
       </div>
       <div class="ft">
@@ -372,7 +376,6 @@ function openVexDialog(id){
   d.querySelector(".x").onclick = closeVexDialog;
   d.addEventListener("click", (e) => { if (e.target === d) closeVexDialog(); });
   d.querySelector("#vexd-fill").onclick = () => { useVideoExample(x.id); closeVexDialog(); };
-  const text = (x.prompt || x.title || "").trim();
   d.querySelector("#vexd-copy").onclick = () => {
     navigator.clipboard.writeText(text).then(() => toast("已复制原文")).catch(() => toast("复制失败", false));
   };
@@ -439,7 +442,7 @@ function setProg(pct, label){
   pct = Math.max(0, Math.min(100, Math.round(pct)));
   document.querySelectorAll(".tcard.now .tprog .bar i").forEach(el => el.style.width = pct + "%");
   document.querySelectorAll(".tcard.now .tprog .pct").forEach(el => el.textContent = pct + "%");
-  if (label) document.querySelectorAll(".tcard.now .tprog .eta").forEach(el => el.textContent = label);
+  if (label) document.querySelectorAll(".tcard.now .tprog .eta").forEach(el => setI18nText(el, label));
 }
 function stopProg(){ /* 无定时器，占位 */ }
 
@@ -536,7 +539,7 @@ function nowTaskCard(kind, label, opts){
     aTimer = setInterval(() => {
       const el = card.querySelector(".tprog .eta");
       if (!el || !card.classList.contains("now")){ astageStop(); return; }
-      el.textContent = `已等待 ${((Date.now() - t0) / 1000).toFixed(1)}s · 通常 5~15 秒`;
+      setI18nText(el, `已等待 ${((Date.now() - t0) / 1000).toFixed(1)}s · 通常 5~15 秒`);
     }, 200);
   }
   return card;
@@ -562,9 +565,10 @@ function stageFailed(kind, msg){
     card.classList.remove("now");
     card.classList.add("failed");
     const prog = card.querySelector(".tprog");
-    if (prog) prog.outerHTML = `<div class="tfail">生成失败：${esc(msg || "请查看后端日志")}</div>`;
+    const reason = msg ? esc(msg) : '<span data-i18n-src="请查看后端日志">请查看后端日志</span>';
+    if (prog) prog.outerHTML = `<div class="tfail"><span data-i18n-src="生成失败">生成失败</span>：${reason}</div>`;
     const mode = card.querySelector(".thead .mode");
-    if (mode) mode.textContent = "失败";
+    if (mode) setI18nText(mode, "失败");
   }
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -700,7 +704,7 @@ function openResultPop(url){
         <div class="info">
           <div class="meta">${(m.chips || []).filter(Boolean).map(c => `<span class="tag">${esc(c)}</span>`).join("")}${atStr}</div>
           <div class="plab">原始提示词</div>
-          <pre>${esc(m.prompt || "（这条没有记录提示词）")}</pre>
+          ${m.prompt ? `<pre data-no-i18n>${esc(m.prompt)}</pre>` : `<p class="plab" data-i18n-src="（这条没有记录提示词）">（这条没有记录提示词）</p>`}
         </div>
       </div>
       <div class="ft">
@@ -1195,7 +1199,7 @@ function renderNodeMaps(wf){
         <div class="nmg-h">节点位置</div>
         ${g.nodes.map(n => `
           <div class="nmg-p">${esc(n.param)}</div>
-          <input type="text" class="nm-v" data-wf="${esc(g.key)}" data-param="${esc(n.param)}" value="${esc(n.node)}" aria-label="${esc(g.label)} ${esc(n.param)} 节点位置"/>
+          <input type="text" class="nm-v" data-wf="${esc(g.key)}" data-param="${esc(n.param)}" value="${esc(n.node)}" aria-label="${esc(g.label)} ${esc(n.param)}"/>
         `).join("")}
       </div>
     </div>`).join("");
@@ -1287,3 +1291,6 @@ $("wf-file").addEventListener("change", async () => {
   }
 });
 loadVoices();
+
+/* ── i18n：放在最后初始化，确保首屏 DOM 已就绪；之后新增节点由 observer 接管 ── */
+initI18n();
