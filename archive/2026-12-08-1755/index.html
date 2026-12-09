@@ -1759,6 +1759,10 @@ function nowTaskCard(kind, label){
     </div>`;
   card.querySelector(".del").addEventListener("click", (e) => { e.stopPropagation(); card.remove(); });
   grid.prepend(card);
+  // 生成时自动展开任务列表，保证能看到本次任务与进度
+  const tb = grid.closest(".taskbar");
+  if (tb && tb.classList.contains("collapsed")) tb.classList.remove("collapsed");
+  if (typeof syncTaskbar === "function") syncTaskbar();
   return card;
 }
 function stageDone(kind){
