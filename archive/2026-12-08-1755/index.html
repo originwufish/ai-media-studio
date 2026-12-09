@@ -486,6 +486,20 @@ body.tb-open .topbar{width:min(1616px,calc(100% - 432px))}
 .foot a{color:var(--ink-3)}
 .foot a:hover{color:var(--ink-2)}
 
+/* ── 本次任务卡 / 结果卡（17:55 补回）── */
+.tcard.now{border-color:var(--line-2);background:var(--card-2)}
+.tcard.now .thead .mode{color:var(--orange);background:rgba(232,87,58,.12)}
+.tcard.now.failed{border-color:rgba(255,107,107,.35)}
+.tcard.now.failed .thead .mode{color:var(--err);background:rgba(255,107,107,.1)}
+.tcard.now .tprog{padding:4px 12px 12px}
+.tcard.now .tprog .bar{height:6px;border-radius:3px;background:var(--card);overflow:hidden;margin-bottom:8px}
+.tcard.now .tprog .bar i{display:block;height:100%;width:0;background:var(--orange);transition:width .3s}
+.tcard.now .tprog .row{display:flex;align-items:baseline;justify-content:space-between;font:11.5px/1.4 var(--font)}
+.tcard.now .tprog .pct{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.tcard.now .tprog .eta{color:var(--ink-3);font-family:var(--mono);font-size:10.5px}
+.tcard.now .tfail{padding:4px 12px 12px;font-size:12px;color:var(--err);line-height:1.5}
+.tcard .tacts button:disabled{opacity:.4;cursor:default}
+
 /* ── 17:55 增补：语言菜单 / 主题按钮 / 切换过渡 ── */
 body{transition:opacity .18s var(--ease)}
 body.i18n-fade .view,
@@ -961,6 +975,9 @@ window.addEventListener("error", e => {
 });
 const $ = id => document.getElementById(id);
 
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c])); }
+let lastSubmit = "";
+
 function toast(msg, ok = true){
   const d = document.createElement("div");
   d.className = "toast" + (ok ? "" : " err");
@@ -1076,15 +1093,16 @@ let comfyWs = null, comfyWsRetry = 0;
 
 function setProg(pct, label){
   pct = Math.max(0, Math.min(100, Math.round(pct)));
-  document.querySelectorAll(".stage-busy .prog .bar i").forEach(el => el.style.width = pct + "%");
-  document.querySelectorAll(".stage-busy .prog .pct").forEach(el => el.textContent = pct + "%");
-  if (label) document.querySelectorAll(".stage-busy .prog .eta").forEach(el => el.textContent = label);
+  const sel = ".tcard.now .tprog";
+  document.querySelectorAll(sel + " .bar i").forEach(el => el.style.width = pct + "%");
+  document.querySelectorAll(sel + " .pct").forEach(el => el.textContent = pct + "%");
+  if (label) document.querySelectorAll(sel + " .eta").forEach(el => el.textContent = label);
 }
 function stopProg(){ /* 无定时器，占位 */ }
 
 function connectComfyWs(){
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  const wsUrl = `${proto}://${location.host}/ws/progress`;
+  const wsUrl = "ws://127.0.0.1:8080/ws/progress";
   comfyWs = new WebSocket(wsUrl);
   comfyWs.onmessage = (e) => {
     try {
@@ -1632,64 +1650,153 @@ function openLightbox(url, cap){
   document.body.appendChild(lb);
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".lightbox").forEach(l => l.remove()); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".prompt-pop").forEach(p => p.remove()); });
 
 loadExamples();
 
-/* ── 结果流 ── */
+/* ── 结果流：本次任务卡 + 结果卡（17:55）── */
 const streams = {};
+const resultMeta = {};
+function nowTaskCard(kind, label){
+  const gridId = kind === "video" ? "v-history-body" : "history-body";
+  const grid = $(gridId);
+  if (!grid) return null;
+  grid.querySelector(".tcard.now")?.remove();
+  grid.querySelector(".empty")?.remove();
+  const card = document.createElement("article");
+  card.className = "tcard now";
+  card.dataset.kind = kind;
+  card.innerHTML = `
+    <div class="thead"><span class="mode">本次任务</span><span class="nm">${esc(label)}</span>
+      <button class="del" title="关闭本次任务" aria-label="关闭">✕</button></div>
+    <div class="tmeta">${new Date().toLocaleString("zh-CN", { hour12:false })}</div>
+    <div class="tprog">
+      <div class="bar"><i></i></div>
+      <div class="row"><span class="pct">0%</span><span class="eta">排队中…</span></div>
+    </div>`;
+  card.querySelector(".del").addEventListener("click", (e) => { e.stopPropagation(); card.remove(); });
+  grid.prepend(card);
+  return card;
+}
+function stageDone(kind){
+  const gridId = kind === "video" ? "v-history-body" : "history-body";
+  $(gridId)?.querySelector(".tcard.now")?.remove();
+}
+function stageFailed(kind, msg){
+  const gridId = kind === "video" ? "v-history-body" : "history-body";
+  const card = $(gridId)?.querySelector(".tcard.now");
+  if (!card) return;
+  card.classList.add("failed");
+  const prog = card.querySelector(".tprog");
+  if (prog) prog.outerHTML = `<div class="tfail">生成失败：${esc(msg || "请查看后端日志")}</div>`;
+  const mode = card.querySelector(".thead .mode");
+  if (mode) mode.textContent = "失败";
+}
+function fillPrompt(kind, prompt){
+  if (!prompt) return toast("这条没有记录提示词", false);
+  const view = kind === "video" ? "video" : kind === "audio" ? "tts" : "image";
+  document.querySelector(`.tabs [data-view="${view}"]`)?.click();
+  const ta = kind === "video" ? $("t2v-prompt") : kind === "audio" ? $("tts-text") : $("t2i-prompt");
+  if (!ta) return;
+  ta.value = prompt; ta.focus();
+  toast("已载入输入框");
+}
+function openResultPop(url){
+  const m = resultMeta[url] || {};
+  const kind = m.kind || "image";
+  const media = kind === "video"
+    ? `<video src="${url}" controls autoplay playsinline></video>`
+    : kind === "audio"
+      ? `<audio src="${url}" controls autoplay></audio>`
+      : `<img src="${url}" alt="${esc(m.name || "")}"/>`;
+  const pop = document.createElement("div");
+  pop.className = "prompt-pop";
+  pop.innerHTML = `
+    <div class="box">
+      <div class="ph"><h4>${esc(m.name || "生成结果")}</h4><button class="x" aria-label="关闭">✕</button></div>
+      <div class="body">
+        <div class="img-side">${media}</div>
+        <div class="info-side">
+          <div class="meta"><span class="tag">${esc(m.modeLabel || kind)}</span>${m.at ? `<span class="src">${new Date(m.at).toLocaleString("zh-CN",{hour12:false})}</span>` : ""}</div>
+          <div class="prompt-label">原始提示词</div>
+          <pre>${esc(m.prompt || "（这条没有记录提示词）")}</pre>
+        </div>
+      </div>
+      <div class="pf">
+        <button class="btn act-fill"${m.prompt ? "" : " disabled"}>填入输入框</button>
+        <button class="btn act-copy"${m.prompt ? "" : " disabled"}>复制原文</button>
+        <button class="btn act-dl">下载</button>
+      </div>
+    </div>`;
+  pop.addEventListener("click", (e) => { if (e.target === pop) pop.remove(); });
+  pop.querySelector(".x").onclick = () => pop.remove();
+  pop.querySelector(".act-fill").onclick = () => { fillPrompt(kind, m.prompt || ""); pop.remove(); };
+  pop.querySelector(".act-copy").onclick = () => {
+    navigator.clipboard.writeText(m.prompt || "").then(() => toast("已复制原文")).catch(() => toast("复制失败", false));
+  };
+  pop.querySelector(".act-dl").onclick = () => {
+    const a = document.createElement("a"); a.href = url; a.download = m.name; a.click();
+  };
+  document.body.appendChild(pop);
+}
 function stream(id, kind){
   if (streams[id]) return streams[id];
   const grid = $(id);
-  const s = { grid, n: 0,
-    add(url, name, tag){
+  const s = { grid, n: grid ? grid.querySelectorAll(".tcard:not(.now), .card").length : 0,
+    add(url, name, tag, meta){
       grid.querySelector(".empty")?.remove();
+      const info = Object.assign({ url, name, tag, kind, at: new Date(), prompt: lastSubmit }, meta || {});
+      resultMeta[url] = info;
       const card = document.createElement("article");
-      card.className = "card" + (kind === "audio" ? " audio" : "");
+      card.className = "tcard";
       let media;
       if (kind === "video") media = `<video src="${url}" controls preload="metadata" playsinline></video>
-        <div class="play"><span><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span></div>`;
+        <div class="pp"><span><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span></div>`;
       else if (kind === "audio") media = `<audio src="${url}" controls></audio>`;
-      else media = `<img src="${url}" alt="${name}" loading="lazy"/>`;
+      else media = `<img src="${url}" alt="${esc(name)}" loading="lazy"/>`;
       card.innerHTML = `
-        <div class="media">${media}</div>
-        <div class="bar">
-          <span class="nm">${name}</span><span class="tag">${tag}</span>
-          <button class="dl" title="下载" aria-label="下载 ${name}">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16"/></svg>
-          </button>
+        <div class="thead"><span class="mode">${esc(info.modeLabel || tag || "结果")}</span><span class="nm">${esc(name)}</span>
+          <button class="del" title="删除这条记录" aria-label="删除">删除</button></div>
+        <div class="tmeta">${new Date(info.at).toLocaleString("zh-CN", { hour12:false })}</div>
+        <div class="tmedia${kind === "audio" ? " audio" : ""}">${media}</div>
+        <div class="tacts">
+          <button class="act-fill"${info.prompt ? "" : " disabled"}>填入输入框</button>
+          <button class="act-dl">下载</button>
+          <button class="act-del">删除</button>
         </div>`;
-      card.querySelector(".dl").addEventListener("click", (e) => {
+      const del = () => {
+        card.remove(); delete resultMeta[url];
+        this.n = Math.max(0, this.n - 1); this.sync();
+      };
+      card.querySelector(".del").addEventListener("click", (e) => { e.stopPropagation(); del(); });
+      card.querySelector(".act-del").addEventListener("click", (e) => { e.stopPropagation(); del(); });
+      card.querySelector(".act-dl").addEventListener("click", (e) => {
         e.stopPropagation();
-        const a = document.createElement("a");
-        a.href = url; a.download = name; a.click();
+        const a = document.createElement("a"); a.href = url; a.download = name; a.click();
       });
+      card.querySelector(".act-fill").addEventListener("click", (e) => {
+        e.stopPropagation(); fillPrompt(kind, info.prompt || "");
+      });
+      const mediaEl = card.querySelector(".tmedia");
+      if (kind === "image") mediaEl.addEventListener("click", () => openResultPop(url));
+      if (kind === "audio") mediaEl.addEventListener("click", () => openResultPop(url));
       const vidEl = card.querySelector("video");
       if (vidEl){
-        // 悬停自动播，移出暂停（舞台播放不受影响）
-        card.querySelector(".media").addEventListener("mouseenter", () => { vidEl.play().catch(() => {}); });
-        card.querySelector(".media").addEventListener("mouseleave", () => { vidEl.pause(); vidEl.currentTime = 0; });
-        vidEl.addEventListener("click", (e) => e.stopPropagation());
-      }
-      // 点击图片放大预览
-      if (kind === "image"){
-        card.querySelector(".media").addEventListener("click", () => openLightbox(url, name));
+        mediaEl.addEventListener("mouseenter", () => vidEl.play().catch(() => {}));
+        mediaEl.addEventListener("mouseleave", () => vidEl.pause());
+        vidEl.addEventListener("click", (e) => { e.stopPropagation(); openResultPop(url); });
       }
       grid.prepend(card);
       this.n++; this.sync();
     },
     busy(label){
-      if (kind === "image") stageBusy(label);
-      if (kind === "video") vstageBusy(label);
-      if (kind === "audio") astageBusy(label);
-      return { remove(){} };
+      const card = nowTaskCard(kind, label);
+      return { remove(){ card?.remove(); } };
     },
     clear(){ grid.innerHTML = ""; this.n = 0; this.sync(); },
     sync(){
-      // 结果流计数 → 最近生成 / 历史计数
-      const cntMap = {
-        "result-body": "recent-n", "history-body": "hist-n",
-        "v-result-body": "v-recent-n", "v-history-body": "v-hist-n",
-      };
+      const cntMap = { "result-body": "recent-n", "history-body": "hist-n",
+        "v-result-body": "v-recent-n", "v-history-body": "v-hist-n" };
       const cntId = cntMap[id];
       if (cntId){ const el = $(cntId); if (el) el.textContent = this.n > 0 ? "· " + this.n : ""; }
       const cntEl = $(id + "-cnt");
@@ -1721,11 +1828,13 @@ $("t2i-go").addEventListener("click", async () => {
   const cell = stream("history-body","image").busy("文生图 · " + modelLabel);
   try {
     const d = await api("/api/image/text2img", { method:"POST", body: fd });
+    lastSubmit = prompt;
     cell.remove();
-    setStage(d.url, modelLabel + " 文生图", [t2i_ar, t2i_res, "张数 " + t2i_batch]);
-    stream("result-body","image").add(d.url, d.filename, modelLabel);
-    stream("history-body","image").add(d.url, d.filename, modelLabel + " · " + new Date().toLocaleTimeString());
-  } catch(e){ cell.remove(); toast(e.message, false); }
+    stageDone("image");
+    stream("history-body","image").add(d.url, d.filename, modelLabel + " · " + new Date().toLocaleTimeString(), {
+      prompt, modeLabel: "文生图 · " + modelLabel, chips: [modelLabel, t2i_ar, t2i_res, "张数 " + t2i_batch]
+    });
+  } catch(e){ cell.remove(); stageFailed("image", e.message); toast(e.message, false); }
   setBusy(btn, false);
 });
 
@@ -1747,11 +1856,13 @@ $("edit-go").addEventListener("click", async () => {
   const cell = stream("history-body","image").busy("编辑图片" + (editFiles[1]||editFiles[2] ? " · 多参考" : ""));
   try {
     const d = await api("/api/image/img2img", { method:"POST", body: fd });
+    lastSubmit = prompt;
     cell.remove();
-    setStage(d.url, "Qwen 2.1 编辑", [edit_ar, edit_res]);
-    stream("result-body","image").add(d.url, d.filename, "Qwen 2.1 编辑");
-    stream("history-body","image").add(d.url, d.filename, "编辑 · " + new Date().toLocaleTimeString());
-  } catch(e){ cell.remove(); toast(e.message, false); }
+    stageDone("image");
+    stream("history-body","image").add(d.url, d.filename, "编辑 · " + new Date().toLocaleTimeString(), {
+      prompt, modeLabel: "编辑图片 · 多参考", chips: ["Qwen 2.1 编辑", edit_ar, edit_res]
+    });
+  } catch(e){ cell.remove(); stageFailed("image", e.message); toast(e.message, false); }
   setBusy(btn, false);
 });
 
@@ -1774,11 +1885,13 @@ $("t2v-go").addEventListener("click", async () => {
   const cell = stream("v-history-body","video").busy(label);
   try {
     const d = await api("/api/video/generate", { method:"POST", body: fd });
+    lastSubmit = prompt;
     cell.remove();
-    setStageVideo(d.url, "MiniMax H3 · " + label, [t2v_ar === "auto" ? "自动比例" : t2v_ar, t2v_res, $("t2v-dur").value + "s"]);
-    stream("v-result-body","video").add(d.url, d.filename, label);
-    stream("v-history-body","video").add(d.url, d.filename, label + " · " + new Date().toLocaleTimeString());
-  } catch(e){ cell.remove(); toast(e.message, false); }
+    stageDone("video");
+    stream("v-history-body","video").add(d.url, d.filename, label + " · " + new Date().toLocaleTimeString(), {
+      prompt, modeLabel: "H3 · " + label, chips: [t2v_ar === "auto" ? "自动比例" : t2v_ar, t2v_res, $("t2v-dur").value + "s"]
+    });
+  } catch(e){ cell.remove(); stageFailed("video", e.message); toast(e.message, false); }
   setBusy(btn, false);
 });
 

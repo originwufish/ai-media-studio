@@ -6,6 +6,7 @@ import argparse
 import http.server
 import os
 import socketserver
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -33,18 +34,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def proxy(self, path):
+    def proxy(self, path, data=None, ctype=None):
         try:
-            req = urllib.request.Request(BACKEND + path)
-            with urllib.request.urlopen(req, timeout=20) as r:
-                data = r.read()
+            req = urllib.request.Request(BACKEND + path, data=data)
+            if ctype:
+                req.add_header("Content-Type", ctype)
+            with urllib.request.urlopen(req, timeout=600) as r:
+                body = r.read()
                 self.send_response(r.status)
                 for k, v in r.headers.items():
                     if k.lower() not in ("content-length", "transfer-encoding", "connection"):
                         self.send_header(k, v)
-                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(data)
+                self.wfile.write(body)
+        except urllib.error.HTTPError as e:
+            body = e.read()
+            self.send_response(e.code)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         except Exception as e:
             self.send_response(502)
             self.end_headers()
@@ -63,6 +72,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
         if path.startswith(("/api/", "/output/", "/voices/")):
             self.proxy(path)
+            return
+        self.send_response(404)
+        self.end_headers()
+
+    def do_POST(self):
+        path = urllib.parse.unquote(self.path.split("?")[0])
+        if path.startswith("/api/"):
+            length = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(length) if length else b""
+            self.proxy(path, body, self.headers.get("Content-Type"))
             return
         self.send_response(404)
         self.end_headers()
