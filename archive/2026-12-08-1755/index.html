@@ -31,7 +31,7 @@ a:hover{color:var(--ink)}
 ::selection{background:rgba(255,92,53,.3)}
 :focus-visible{outline:2px solid var(--orange);outline-offset:2px;border-radius:4px}
 button{font-family:inherit}
-.wrap{max-width:1680px;margin:0 auto;padding:0 32px}
+.wrap{max-width:none;margin:0 auto;padding:0 32px}
 
 /* ═══ Top bar — 唯一允许 backdrop-blur 的位置 ═══ */
 .topbar{position:fixed;top:0;left:0;right:0;transform:none;z-index:100;
@@ -238,7 +238,7 @@ select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='ht
 .empty b{display:block;color:var(--ink-2);font-size:14.5px;font-weight:600;margin-bottom:5px}
 
 /* ═══ 媒体页布局：主工作区 + 结果舞台（任务列表贴最右侧，独立）═══ */
-.app-layout{display:grid;grid-template-columns:1fr 440px;gap:28px;align-items:start}
+.app-layout{display:grid;grid-template-columns:1fr;gap:28px;align-items:start}
 .app-work{min-width:0}
 @media(max-width:1160px){.app-layout{grid-template-columns:1fr}}
 /* 右栏：结果舞台，sticky */
@@ -264,10 +264,10 @@ select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='ht
 /* 展开时给主内容让位（避免覆盖）；折叠后让位收起 */
 .view{transition:padding-right .22s var(--ease)}
 body.tb-open .view{padding-right:400px}
-body.tb-open .topbar{width:min(1616px,calc(100% - 432px))}
+body.tb-open .topbar{width:auto}
 @media(max-width:1160px){
   body.tb-open .view{padding-right:0}
-  body.tb-open .topbar{width:min(1616px,calc(100% - 32px))}
+  body.tb-open .topbar{width:auto}
 }
 /* 任务卡 */
 .tcard{background:var(--card-2);border:1px solid var(--line);border-radius:10px;overflow:hidden;
@@ -502,7 +502,7 @@ body.tb-open .topbar{width:min(1616px,calc(100% - 432px))}
 .tcard .tacts button:disabled{opacity:.4;cursor:default}
 
 /* 17:55 对齐：结果只在任务列表，隐藏主区舞台；任务列表展开时不显示竖向把手 */
-.stage{visibility:hidden}
+.stage{display:none}
 
 /* ── 音色库 / 音频示例（17:55 午夜版）── */
 .vp-body{margin-top:12px;border:1px solid var(--line);border-radius:10px;background:var(--card-2);padding:12px}
@@ -531,7 +531,7 @@ body.tb-open .topbar{width:min(1616px,calc(100% - 432px))}
 .aex-card .bd{flex:1;min-width:0}
 .aex-card .tt{font-size:13px;font-weight:600;letter-spacing:-.01em}
 .aex-card .tx{font-size:11.5px;color:var(--ink-3);margin-top:3px;line-height:1.5;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .aex-card .use2{appearance:none;border:1px solid var(--line-2);background:none;color:var(--ink-2);
   font:11.5px/1 var(--font);font-weight:600;padding:7px 11px;border-radius:99px;cursor:pointer;flex:none}
 .aex-card .use2:hover{color:var(--ink);border-color:var(--orange);background:rgba(232,87,58,.08)}
@@ -917,7 +917,7 @@ body.i18n-fade .taskbar .th{opacity:.25}
           <div class="opt-row">
             <span class="lbl">音色来源</span>
             <div class="seg" id="tts-modes">
-              <button data-tmode="preset" aria-pressed="true">语音合成</button>
+              <button data-tmode="preset" aria-pressed="true">预置音色</button>
               <button data-tmode="clone" aria-pressed="false">语音克隆</button>
             </div>
             <button class="chip" id="vp-toggle" title="从预置音色库里选一个">
@@ -1143,12 +1143,21 @@ document.querySelectorAll('[data-vmode]').forEach(b => {
   });
 });
 
-/* ── 任务列表：展开/收缩 ── */
+/* ── 任务列表：展开/收缩（内容自动让位）── */
+function syncTaskbar(){
+  const open = document.querySelector(".view.active .taskbar:not(.collapsed)");
+  document.body.classList.toggle("tb-open", !!open);
+}
 document.querySelectorAll(".taskbar .handle").forEach(h => {
   h.addEventListener("click", () => {
     h.closest(".taskbar").classList.toggle("collapsed");
+    syncTaskbar();
   });
 });
+document.querySelectorAll(".tabs [data-view]").forEach(b => {
+  b.addEventListener("click", () => setTimeout(syncTaskbar, 0));
+});
+syncTaskbar();
 
 /* ── 健康检查 ── */
 async function checkHealth(){
@@ -1969,10 +1978,14 @@ let ttsMode = { cur: "preset" };
 let curVoice = { key: "", name: "" };
 let ttsRefFile = null;
 const aexList = [
-  { name: "预置音色 · 小宝", voice: "bxf", text: "大家好，我是小宝，欢迎使用本机 AI 工坊。" },
-  { name: "预置音色 · 小宝（示例二）", voice: "bxf", text: "这条语音用预置音色直接生成，点载入可以复现。" },
-  { name: "语音克隆 · 参考音色01", voice: "示例音色01", ref: "示例音色01.wav", text: "这条语音用上传的参考音频克隆音色生成。" },
-  { name: "语音克隆 · 参考音色02", voice: "示例音色02", ref: "示例音色02.wav", text: "上传五到十五秒的干净人声，模型就会照着这个音色念。" },
+  { name: "预置音色 · 小宝（产品口播）", voice: "bxf",
+    text: "这款新到的降噪耳机，通勤路上戴上，地铁的轰鸣一下就远了很多，人声也更清楚。" },
+  { name: "预置音色 · 小曹（客服通知）", voice: "cyj",
+    text: "您好，您预约的取件时间已调整为今天下午三点到五点，请留意短信提醒，感谢您的配合。" },
+  { name: "语音克隆 · 参考音色01（短视频旁白）", voice: "示例音色01", ref: "示例音色01.wav",
+    text: "我把周末的露营剪成了一分钟：清晨的雾，煮开的咖啡，还有山谷里的第一束光。" },
+  { name: "语音克隆 · 参考音色02（课程解说）", voice: "示例音色02", ref: "示例音色02.wav",
+    text: "接下来我们用三十秒做一个小实验：把一滴墨水放进冷水里，看看它扩散的速度有什么变化。" },
 ];
 async function loadVoices(){
   const box = $("vp-grid");
