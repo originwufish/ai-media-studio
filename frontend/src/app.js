@@ -79,6 +79,18 @@ document.querySelectorAll(".tabs [data-view]").forEach(b => {
 if (location.hash) activateView(location.hash.slice(1));
 if (typeof taskbarSync === "function") taskbarSync();
 
+/* ── 图片页子标签（文生图 / 编辑图片）── */
+document.querySelectorAll(".subtabs [data-sub]").forEach(b => {
+  b.addEventListener("click", () => {
+    b.closest(".subtabs").querySelectorAll("button").forEach(x => x.setAttribute("aria-selected","false"));
+    b.setAttribute("aria-selected","true");
+    const view = b.closest(".view");
+    view.querySelectorAll(".subtab").forEach(s => s.classList.remove("active"));
+    const sub = view.querySelector("#sub-" + b.dataset.sub);
+    if (sub) sub.classList.add("active");
+  });
+});
+
 /* ── 分段选择器（宽高比/分辨率/张数）── */
 function seg(id, get, set){
   const box = $(id);
@@ -100,13 +112,24 @@ seg("t2v-ar", () => t2v_ar, v => t2v_ar = v);
 seg("t2v-res", () => t2v_res, v => t2v_res = v);
 
 /* ── 示例库（图片）── */
-let exList = [], exFilter = "all";
+let exList = [], exFilter = "all", exShown = 24;
+const EX_PAGE = 24;
 const EX_CATS = [
   ["all", "全部"], ["ui", "UI 与界面"], ["poster", "海报与排版"], ["photo", "摄影与写实"],
   ["chart", "图表与信息可视化"], ["illustration", "插画与艺术"], ["ecom", "商品与电商"],
   ["app", "其他应用场景"], ["brand", "品牌与标志"], ["character", "人物与角色"],
   ["history", "历史与古风题材"], ["scene", "场景与叙事"], ["arch", "建筑与空间"], ["doc", "文档与出版物"],
 ];
+/* prompts.json 的英文 category → EX_CATS 的 id */
+const CAT_MAP = {
+  "ui & interfaces": "ui", "posters & typography": "poster", "photography & realism": "photo",
+  "charts & infographics": "chart", "illustration & art": "illustration",
+  "e-commerce & product": "ecom", "ecommerce & product": "ecom", "product & e-commerce": "ecom",
+  "other use cases": "app", "brand & logos": "brand", "brand & logo": "brand",
+  "characters & people": "character", "people & characters": "character",
+  "history & classical themes": "history", "scenes & storytelling": "scene",
+  "architecture & spaces": "arch", "documents & publishing": "doc",
+};
 async function loadExamples(){
   const grid = $("ex-grid");
   if (!grid) return;
@@ -118,8 +141,10 @@ async function loadExamples(){
        缩略图已预下载到 frontend/images/（/images/caseN.jpg → /static/images/caseN.jpg），
        404 时 onerror 回退占位 */
     exList.forEach(x => {
-      x.cat = x.category || x.cat || "";
+      x.cat = CAT_MAP[(x.category || "").toLowerCase()] || "app";
+      x.catLabel = x.category || x.catLabel || "";
       x.img = x.image ? "/static" + x.image : (x.img || null);
+      x.prompt = x.prompt || x.promptPreview || "";
     });
     const cnt = $("ex-cnt");
     if (cnt) cnt.textContent = exList.length;
@@ -138,18 +163,51 @@ function renderExFilter(){
     const c = id === "all" ? exList.length : (counts[id] || 0);
     return `<button data-cat="${id}" class="${exFilter === id ? "on" : ""}">${label}${c ? " · " + c : ""}</button>`;
   }).join("");
-  box.querySelectorAll("button").forEach(b => b.addEventListener("click", () => { exFilter = b.dataset.cat; renderExFilter(); renderExGrid(); }));
+  box.querySelectorAll("button").forEach(b => b.addEventListener("click", () => { exFilter = b.dataset.cat; exShown = EX_PAGE; renderExFilter(); renderExGrid(); }));
+}
+/* ── 示例卡模板（图片 / 视频共用同一套样式与交互）── */
+const EYE_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`;
+function exCardHtml(x, kind){
+  /* 媒体加载失败（404/解码失败）→ 替换为「无预览」占位。
+     占位 HTML 放 data-ph 属性里，用事件委托处理，避免内联 onerror 里嵌套引号把 innerHTML 弄碎 */
+  const phData = 'data-ph=\'<div class="ph"><span>无预览</span></div>\'';
+  const media = kind === "vex"
+    ? (x.clip ? `<video src="${x.clip}" muted loop playsinline preload="metadata" ${phData}></video>` : (x.thumb ? `<img src="${x.thumb}" alt="" loading="lazy" ${phData}/>` : `<div class="ph"><span>无预览</span></div>`))
+    : (x.img ? `<img src="${x.img}" alt="" loading="lazy" ${phData}/>` : `<div class="ph"><span>无预览</span></div>`);
+  const tag = kind === "vex" ? x.cat : x.catLabel;
+  return `
+    <article class="ex-card" data-id="${x.id}">
+      <div class="th">${media}
+        <button class="use" data-use="${x.id}" title="查看 / 填入提示词">${EYE_SVG}</button>
+      </div>
+      <div class="bar">
+        <span class="nm" title="${esc(x.title)}">${esc(x.title)}</span>
+        <span class="meta"><span class="tag">${esc(tag)}</span><span class="idx">#${x.id}</span></span>
+      </div>
+    </article>`;
+}
+function bindExGrid(grid, kind, openDialog){
+  grid.querySelectorAll(".ex-card").forEach(card => {
+    card.addEventListener("click", () => openDialog(card.dataset.id));
+  });
+  grid.querySelectorAll("[data-use]").forEach(b => b.addEventListener("click", (e) => {
+    e.stopPropagation(); openDialog(b.dataset.use);
+  }));
 }
 function renderExGrid(){
   const grid = $("ex-grid");
-  const list = exList.filter(x => exFilter === "all" || x.cat === exFilter).slice(0, 60);
-  grid.innerHTML = list.map(x => `
-    <div class="ex-card" data-id="${x.id}">
-      <div class="th">${x.img ? `<img src="${x.img}" alt="" loading="lazy" onerror="this.outerHTML='<div class=\\'ph\\'></div>'"/>` : `<div class="ph"></div>`}</div>
-      <div class="bar"><span class="nm">${esc(x.title)}</span><span class="tag">${esc(x.cat)}</span></div>
-      <button class="use" data-use="${x.id}">使用</button>
-    </div>`).join("");
-  grid.querySelectorAll("[data-use]").forEach(b => b.addEventListener("click", () => useExample(b.dataset.use)));
+  const all = exList.filter(x => exFilter === "all" || x.cat === exFilter);
+  const total = all.length;
+  const shown = Math.min(exShown, total);
+  const list = all.slice(0, shown);
+  grid.innerHTML = list.map(x => exCardHtml(x, "ex")).join("") +
+    (shown < total ? `<button class="ex-more" id="ex-more" aria-label="加载更多"><span class="bar"><i style="width:${Math.round(shown / total * 100)}%"></i></span><span class="tx"><b>${shown} / ${total}</b><em>加载更多</em></span></button>` : "");
+  bindExGrid(grid, "ex", openExDialog);
+  const more = grid.querySelector("#ex-more");
+  if (more) more.addEventListener("click", () => { exShown += EX_PAGE; renderExGrid(); });
+  grid.querySelectorAll("[data-ph]").forEach(m => m.addEventListener("error", () => {
+    m.outerHTML = m.dataset.ph;
+  }, { once: true }));
 }
 window.useExample = function(id){
   const x = exList.find(v => String(v.id) === String(id));
@@ -159,6 +217,55 @@ window.useExample = function(id){
   ta.focus(); ta.scrollIntoView({ block: "center", behavior: "smooth" });
   toast("已载入示例提示词，按发送即可生成");
 }
+/* 示例详情弹窗：大图 + 原始提示词 + 填入输入框 / 复制原文 / 来源 */
+let exDialog = null;
+function closeExDialog(){ if (exDialog){ exDialog.remove(); exDialog = null; } }
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeExDialog(); if (typeof closeVexDialog === "function") closeVexDialog(); } });
+function openExDialog(id){
+  const x = exList.find(v => String(v.id) === String(id));
+  if (!x) return;
+  closeExDialog();
+  const tags = (Array.isArray(x.styles) && x.styles.length ? x.styles : (x.cat ? [x.cat] : [])).slice(0, 6);
+  const src = x.sourceUrl || x.githubUrl;
+  const d = document.createElement("div");
+  d.className = "ex-dialog";
+  d.innerHTML = `
+    <div class="box">
+      <div class="hd"><h3>${esc(x.title)}</h3><button class="x" aria-label="关闭">✕</button></div>
+      <div class="bd">
+        <div class="media">${x.img ? `<img src="${x.img}" alt="${esc(x.imageAlt || "")}"/>` : ""}</div>
+        <div class="info">
+          <div class="meta">${tags.map(t => `<span class="tag">${esc(t)}</span>`).join("")}</div>
+          <div class="plab">原始提示词</div>
+          <pre>${esc(x.prompt || x.promptPreview || "（这条没有记录提示词）")}</pre>
+        </div>
+      </div>
+      <div class="ft">
+        <button class="btn btn-pri" id="exd-fill">填入输入框</button>
+        <button class="btn" id="exd-copy">复制原文</button>
+        ${src ? `<a class="btn" id="exd-src" href="${esc(src)}" target="_blank" rel="noopener">来源</a>` : ""}
+      </div>
+    </div>`;
+  d.querySelector(".x").onclick = closeExDialog;
+  d.addEventListener("click", (e) => { if (e.target === d) closeExDialog(); });
+  const text = (x.prompt || x.promptPreview || "").trim();
+  const fill = d.querySelector("#exd-fill");
+  if (fill) fill.onclick = () => {
+    const ta = $("t2i-prompt");
+    ta.value = text;
+    document.querySelector('.tabs [data-view="image"]').click();
+    ta.focus(); ta.scrollIntoView({ block: "center", behavior: "smooth" });
+    closeExDialog();
+    toast("已载入输入框，按发送即可生成");
+  };
+  const copy = d.querySelector("#exd-copy");
+  if (copy) copy.onclick = () => {
+    navigator.clipboard.writeText(text).then(() => toast("已复制原文")).catch(() => toast("复制失败", false));
+  };
+  document.body.appendChild(d);
+  exDialog = d;
+  requestAnimationFrame(() => d.classList.add("on"));
+}
 $("ex-toggle").addEventListener("click", () => {
   const f = $("ex-filter"), g = $("ex-grid");
   const hidden = f.hidden;
@@ -167,7 +274,7 @@ $("ex-toggle").addEventListener("click", () => {
 loadExamples();
 
 /* ── 示例库（视频）── */
-let vexList = [], vexFilter = "all";
+let vexList = [], vexFilter = "all", vexShown = EX_PAGE;
 async function loadVideoExamples(){
   const grid = $("vex-grid");
   if (!grid) return;
@@ -199,25 +306,79 @@ async function loadVideoExamples(){
 }
 function renderVexFilter(){
   const box = $("vex-filter");
+  const counts = {};
+  vexList.forEach(x => { counts[x.cat] = (counts[x.cat] || 0) + 1; });
   const cats = [...new Set(vexList.map(x => x.cat))];
   box.innerHTML = `<button data-cat="all" class="${vexFilter === "all" ? "on" : ""}">全部 · ${vexList.length}</button>` +
-    cats.map(c => `<button data-cat="${c}" class="${vexFilter === c ? "on" : ""}">${esc(c)}</button>`).join("");
-  box.querySelectorAll("button").forEach(b => b.addEventListener("click", () => { vexFilter = b.dataset.cat; renderVexFilter(); renderVexGrid(); }));
+    cats.map(c => `<button data-cat="${c}" class="${vexFilter === c ? "on" : ""}">${esc(c)} · ${counts[c]}</button>`).join("");
+  box.querySelectorAll("button").forEach(b => b.addEventListener("click", () => { vexFilter = b.dataset.cat; vexShown = EX_PAGE; renderVexFilter(); renderVexGrid(); }));
 }
 function renderVexGrid(){
   const grid = $("vex-grid");
-  const list = vexList.filter(x => vexFilter === "all" || x.cat === vexFilter).slice(0, 30);
-  grid.innerHTML = list.map(x => `
-    <div class="ex-card vex" data-id="${x.id}">
-      <div class="th vid">${x.thumb ? `<img src="${x.thumb}" alt="" loading="lazy"/>` : ""}${x.clip ? `<video src="${x.clip}" muted loop playsinline preload="metadata"></video>` : ""}</div>
-      <div class="bar"><span class="nm">${esc(x.title)}</span><span class="tag">${esc(x.cat)}</span></div>
-      <button class="use" data-use="${x.id}">使用</button>
-    </div>`).join("");
-  grid.querySelectorAll("[data-use]").forEach(b => b.addEventListener("click", () => useVideoExample(b.dataset.use)));
-  grid.querySelectorAll("video").forEach(v => {
-    v.parentElement.parentElement.addEventListener("mouseenter", () => v.play().catch(() => {}));
-    v.parentElement.parentElement.addEventListener("mouseleave", () => v.pause());
+  const all = vexList.filter(x => vexFilter === "all" || x.cat === vexFilter);
+  const total = all.length;
+  const shown = Math.min(vexShown, total);
+  const list = all.slice(0, shown);
+  grid.innerHTML = list.map(x => exCardHtml(x, "vex")).join("") +
+    (shown < total ? `<button class="ex-more" id="vex-more" aria-label="加载更多"><span class="bar"><i style="width:${Math.round(shown / total * 100)}%"></i></span><span class="tx"><b>${shown} / ${total}</b><em>加载更多</em></span></button>` : "");
+  bindExGrid(grid, "vex", () => openVexDialog);
+  const more = grid.querySelector("#vex-more");
+  if (more) more.addEventListener("click", () => { vexShown += EX_PAGE; renderVexGrid(); });
+  /* 缩略图悬停自动播放视频，移开暂停 */
+  grid.querySelectorAll(".ex-card .th video").forEach(v => {
+    v.closest(".ex-card").addEventListener("mouseenter", () => v.play().catch(() => {}));
+    v.closest(".ex-card").addEventListener("mouseleave", () => { v.pause(); v.currentTime = 0; });
   });
+  grid.querySelectorAll("[data-ph]").forEach(m => m.addEventListener("error", () => {
+    m.outerHTML = m.dataset.ph;
+  }, { once: true }));
+}
+/* ── 视频示例详情弹窗（与图片示例同一套 ex-dialog 样式：左视频 + 参考图，右提示词，底部一键载入）── */
+let vexDialog = null;
+function closeVexDialog(){
+  if (!vexDialog) return;
+  vexDialog.classList.remove("on");
+  const d = vexDialog; vexDialog = null;
+  setTimeout(() => d.remove(), 180);
+}
+function openVexDialog(id){
+  const x = vexList.find(v => String(v.id) === String(id));
+  if (!x) return;
+  closeVexDialog();
+  const refs = (x.images || []).slice(0, 3).map(u => `<img src="${u}" alt="参考图" loading="lazy"/>`).join("");
+  const durTag = x.dur ? `<span class="tag">${x.dur}s</span>` : "";
+  const aspTag = (x.aspect && x.aspect !== "auto") ? `<span class="tag">${x.aspect}</span>` : "";
+  const d = document.createElement("div");
+  d.className = "ex-dialog";
+  d.innerHTML = `
+    <div class="box">
+      <div class="hd"><h3>${esc(x.title)}</h3><button class="x" aria-label="关闭">✕</button></div>
+      <div class="bd">
+        <div class="media">
+          ${x.clip ? `<video src="${x.clip}" controls autoplay loop playsinline></video>` : (x.thumb ? `<img src="${x.thumb}" alt="${esc(x.title)}"/>` : "")}
+          ${refs ? `<div class="refs">${refs}</div>` : ""}
+        </div>
+        <div class="info">
+          <div class="meta"><span class="tag">${esc(x.cat)}</span>${durTag}${aspTag}</div>
+          <div class="plab">原始提示词</div>
+          <pre>${esc(x.prompt || x.title || "（这条没有记录提示词）")}</pre>
+        </div>
+      </div>
+      <div class="ft">
+        <button class="btn btn-pri" id="vexd-fill">填入输入框</button>
+        <button class="btn" id="vexd-copy">复制原文</button>
+      </div>
+    </div>`;
+  d.querySelector(".x").onclick = closeVexDialog;
+  d.addEventListener("click", (e) => { if (e.target === d) closeVexDialog(); });
+  d.querySelector("#vexd-fill").onclick = () => { useVideoExample(x.id); closeVexDialog(); };
+  const text = (x.prompt || x.title || "").trim();
+  d.querySelector("#vexd-copy").onclick = () => {
+    navigator.clipboard.writeText(text).then(() => toast("已复制原文")).catch(() => toast("复制失败", false));
+  };
+  document.body.appendChild(d);
+  vexDialog = d;
+  requestAnimationFrame(() => d.classList.add("on"));
 }
 window.useVideoExample = function(id){
   const x = vexList.find(v => String(v.id) === String(id));
@@ -351,16 +512,15 @@ function nowTaskCard(kind, label, opts){
   grid.querySelector(".empty")?.remove();
   const dur = opts.duration ? ` · ${opts.duration}s` : "";
   const waitHint = kind === "audio" ? "通常 5~15 秒" : kind === "video" ? "视频排队中，可离开页面" : "排队中…";
-  const T = (s) => i18nTranslate(s, i18nLang);
   const card = document.createElement("article");
   card.className = "tcard now";
   card.innerHTML = `
-    <div class="thead"><span class="mode">${T("本次任务")}</span><span class="nm" data-src="${esc(label)}">${esc(label)}</span>
-      <button class="del" title="${T("关闭本次任务")}" aria-label="${T("关闭")}">✕</button></div>
+    <div class="thead"><span class="mode">本次任务</span><span class="nm" data-src="${esc(label)}">${esc(label)}</span>
+      <button class="del" title="关闭本次任务" aria-label="关闭">✕</button></div>
     <div class="tmeta">${new Date().toLocaleString("zh-CN", { hour12: false })}${dur}</div>
     <div class="tprog">
       <div class="bar"><i></i></div>
-      <div class="row"><span class="pct">0%</span><span class="eta">${T(waitHint)}</span></div>
+      <div class="row"><span class="pct">0%</span><span class="eta">${waitHint}</span></div>
     </div>`;
   card.querySelector(".del").addEventListener("click", (e) => {
     e.stopPropagation();
@@ -401,11 +561,10 @@ function stageFailed(kind, msg){
   if (card){
     card.classList.remove("now");
     card.classList.add("failed");
-    const T = (s) => i18nTranslate(s, i18nLang);
     const prog = card.querySelector(".tprog");
-    if (prog) prog.outerHTML = `<div class="tfail">${T("生成失败")}：${esc(msg || "请查看后端日志")}</div>`;
+    if (prog) prog.outerHTML = `<div class="tfail">生成失败：${esc(msg || "请查看后端日志")}</div>`;
     const mode = card.querySelector(".thead .mode");
-    if (mode) mode.textContent = T("失败");
+    if (mode) mode.textContent = "失败";
   }
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -526,23 +685,28 @@ function openResultPop(url){
   const isVid = m.kind === "video";
   const isAudio = m.kind === "audio";
   const pop = document.createElement("div");
-  pop.className = "prompt-pop";
+  pop.className = "ex-dialog";
+  const atStr = m.at ? `<span class="tag">${new Date(m.at).toLocaleString("zh-CN", { hour12: false })}</span>` : "";
   const media = isVid
     ? `<video src="${url}" controls autoplay playsinline></video>`
     : isAudio
       ? `<div class="a-pop"><div class="a-pop-ico"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 12h2m3-7a11 11 0 0 1 0 14m4-17a16 16 0 0 1 0 20m4-23a21 21 0 0 1 0 26"/></svg></div><audio src="${url}" controls autoplay></audio></div>`
       : `<img src="${url}" alt="${esc(m.name || '')}"/>`;
   pop.innerHTML = `
-    <div class="img-side">${media}</div>
-    <div class="info-side">
-      <div class="meta">${(m.chips || []).filter(Boolean).map(c => `<span class="tag">${esc(c)}</span>`).join("")}${m.at ? `<span class="src">${new Date(m.at).toLocaleString("zh-CN", { hour12: false })}</span>` : ""}</div>
-      <div class="prompt-label">原始提示词</div>
-      <pre>${esc(m.prompt || "（这条没有记录提示词）")}</pre>
-      <div class="pf">
-        <button class="btn act-fill" ${m.prompt ? "" : "disabled"}>✎ 载入输入框</button>
-        <button class="btn act-copy" ${m.prompt ? "" : "disabled"}>⧉ 复制原文</button>
-        <button class="btn act-dl">⬇ 下载</button>
-        <button class="btn btn-ghost x" style="margin-left:auto">关闭</button>
+    <div class="box">
+      <div class="hd"><h3>${esc(m.name || "生成结果")}</h3><button class="x" aria-label="关闭">✕</button></div>
+      <div class="bd">
+        <div class="media">${media}</div>
+        <div class="info">
+          <div class="meta">${(m.chips || []).filter(Boolean).map(c => `<span class="tag">${esc(c)}</span>`).join("")}${atStr}</div>
+          <div class="plab">原始提示词</div>
+          <pre>${esc(m.prompt || "（这条没有记录提示词）")}</pre>
+        </div>
+      </div>
+      <div class="ft">
+        <button class="btn btn-pri act-fill" ${m.prompt ? "" : "disabled"}>填入输入框</button>
+        <button class="btn act-copy" ${m.prompt ? "" : "disabled"}>复制原文</button>
+        <button class="btn act-dl">下载</button>
       </div>
     </div>`;
   pop.addEventListener("click", e => { if (e.target === pop) pop.remove(); });
@@ -554,6 +718,7 @@ function openResultPop(url){
     a.href = url; a.download = m.name; a.click();
   };
   document.body.appendChild(pop);
+  requestAnimationFrame(() => pop.classList.add("on"));
 }
 
 /* ── 页面就绪 ── */
@@ -599,9 +764,9 @@ function renderHistCard(grid, info){
     <div class="tmeta">${at}${dur}</div>
     <div class="tmedia${kind === "audio" ? " audio" : ""}">${media}</div>
     <div class="tacts">
-      <button class="act-fill" title="提示词载入输入框" ${info.prompt ? "" : "disabled"}>✎ 填入输入框</button>
-      <button class="act-dl" title="下载文件">⬇ 下载</button>
-      <button class="act-del" title="删除这条记录">🗑 删除</button>
+      <button class="act-fill" title="提示词载入输入框" ${info.prompt ? "" : "disabled"}>填入输入框</button>
+      <button class="act-dl" title="下载文件">下载</button>
+      <button class="act-del" title="删除这条记录">删除</button>
     </div>`;
   const url = info.url, name = info.name;
   card.querySelector(".act-dl").addEventListener("click", (e) => {
@@ -623,8 +788,10 @@ function renderHistCard(grid, info){
   if (vidEl){
     vidEl.addEventListener("mouseenter", () => { vidEl.play().catch(() => {}); });
     vidEl.addEventListener("mouseleave", () => { vidEl.pause(); });
-    vidEl.addEventListener("click", (e) => e.stopPropagation());
+    vidEl.addEventListener("click", (e) => { e.stopPropagation(); openResultPop(url); });
   }
+  const audEl = card.querySelector("audio");
+  if (audEl) audEl.addEventListener("click", (e) => { e.stopPropagation(); openResultPop(url); });
   const imgEl = card.querySelector("img");
   if (imgEl) imgEl.addEventListener("click", (e) => { e.stopPropagation(); openResultPop(url); });
   grid.prepend(card);
@@ -709,13 +876,16 @@ $("t2i-go").addEventListener("click", async () => {
   try {
     const d = await api("/api/image/text2img", { method:"POST", body: fd });
     cell.remove();
-  } catch(e){ cell.remove(); stageFailed("image", e.message); toast(e.message, false); }
+  } catch(e){
+    const net = (e && e.name === "TypeError") ? "（网络错误，请刷新页面重试）" : "";
+    cell.remove(); stageFailed("image", e.message); toast("提交失败：" + e.message + net, false);
+  }
   setBusy(btn, false);
 });
 
 /* ── 编辑图片（多图）── */
 const editFiles = [null, null, null];
-document.querySelectorAll(".edit-slot").forEach((slot, i) => {
+document.querySelectorAll("#edit-slots .up-slot").forEach((slot, i) => {
   const drop = slot.querySelector(".drop");
   const inp = slot.querySelector("input[type=file]");
   drop.addEventListener("click", () => inp.click());
@@ -730,7 +900,7 @@ document.querySelectorAll(".edit-slot").forEach((slot, i) => {
 });
 function setEditFile(i, f){
   editFiles[i] = f;
-  const slot = document.querySelectorAll(".edit-slot")[i];
+  const slot = document.querySelectorAll("#edit-slots .up-slot")[i];
   const drop = slot.querySelector(".drop");
   drop.classList.add("has");
   const img = drop.querySelector("img") || document.createElement("img");
@@ -1002,20 +1172,34 @@ async function loadSettings(){
 function renderNodeMaps(wf){
   const box = $("node-maps");
   if (!box) return;
-  const rows = [];
+  const groups = [];
+  let flat = 0;
   for (const [key, w] of Object.entries(wf)){
-    if (!w || !w.nodes) continue;
-    for (const [param, node] of Object.entries(w.nodes)){
-      rows.push({ wf: key, label: w.label || key, param, node: String(node) });
-    }
+    if (!w || !w.nodes || !Object.keys(w.nodes).length) continue;
+    groups.push({
+      key,
+      label: w.label || key,
+      file: w.file || "",
+      nodes: Object.entries(w.nodes).map(([param, node]) => { flat++; return { param, node: String(node) }; }),
+    });
   }
-  if (!rows.length){ box.innerHTML = `<div class="hint">暂无节点映射（后端配置里未设置）</div>`; return; }
-  box.innerHTML = rows.map((r, i) => `
-    <div class="nm-row" data-i="${i}">
-      <span class="nm-wf" title="${esc(r.label)}">${esc(r.wf)}.${esc(r.param)}</span>
-      <input type="text" class="nm-v" value="${esc(r.node)}" aria-label="${esc(r.param)} 节点映射"/>
+  if (!groups.length){ box.innerHTML = `<div class="hint">暂无节点映射（后端配置里未设置）</div>`; box._flat = 0; return; }
+  box.innerHTML = groups.map(g => `
+    <div class="nmg">
+      <div class="nmg-head">
+        <span class="nmg-title">${esc(g.label)}</span>
+        ${g.file ? `<span class="nmg-file">${esc(g.file)}</span>` : ""}
+      </div>
+      <div class="nmg-grid">
+        <div class="nmg-h">参数</div>
+        <div class="nmg-h">节点位置</div>
+        ${g.nodes.map(n => `
+          <div class="nmg-p">${esc(n.param)}</div>
+          <input type="text" class="nm-v" data-wf="${esc(g.key)}" data-param="${esc(n.param)}" value="${esc(n.node)}" aria-label="${esc(g.label)} ${esc(n.param)} 节点位置"/>
+        `).join("")}
+      </div>
     </div>`).join("");
-  box._rows = rows;
+  box._flat = flat;
 }
 $("cfg-save").addEventListener("click", async () => {
   const body = {
@@ -1041,21 +1225,23 @@ $("cfg-test").addEventListener("click", async () => {
 $("nodes-save").addEventListener("click", async () => {
   const box = $("node-maps");
   const byWf = {};
-  box.querySelectorAll(".nm-row").forEach(row => {
-    const r = box._rows[+row.dataset.i];
-    if (!r) return;
-    const v = row.querySelector(".nm-v").value.trim() || r.node;
-    (byWf[r.wf] = byWf[r.wf] || {})[r.param] = v;
+  box.querySelectorAll(".nm-v").forEach(inp => {
+    const wf = inp.dataset.wf, param = inp.dataset.param;
+    if (!wf || !param) return;
+    const v = inp.value.trim();
+    (byWf[wf] = byWf[wf] || {})[param] = v;
   });
+  let n = 0;
   for (const [wf, nodes] of Object.entries(byWf)){
     try {
       await api("/api/config/workflows/" + encodeURIComponent(wf), {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nodes }),
       });
+      n++;
     } catch(e){ toast(`${wf}：${e.message}`, false); return; }
   }
-  toast("节点映射已保存");
-  loadSettings();
+  if (n) loadSettings();
+  toast(`节点映射已保存（${n} 个 workflow）`);
 });
 async function loadWfList(){
   const tbody = $("wf-tbody");
