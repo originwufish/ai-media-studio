@@ -503,7 +503,39 @@ body.tb-open .topbar{width:min(1616px,calc(100% - 432px))}
 
 /* 17:55 对齐：结果只在任务列表，隐藏主区舞台；任务列表展开时不显示竖向把手 */
 .stage{visibility:hidden}
-.taskbar:not(.collapsed) .handle{display:none}
+
+/* ── 音色库 / 音频示例（17:55 午夜版）── */
+.vp-body{margin-top:12px;border:1px solid var(--line);border-radius:10px;background:var(--card-2);padding:12px}
+.vp-search{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.vp-search input{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:9px;
+  padding:9px 12px;font:12.5px/1 var(--font);color:var(--ink)}
+.vp-search input:focus{border-color:var(--line-2);outline:none}
+.vp-search input::placeholder{color:var(--ink-3)}
+.vp-cnt{font:10.5px/1 var(--mono);color:var(--ink-3);white-space:nowrap;letter-spacing:.06em}
+.vp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:6px;
+  max-height:260px;overflow-y:auto;padding-right:2px}
+.vp-empty{grid-column:1/-1;color:var(--ink-3);font-size:12.5px;padding:14px 4px;text-align:center}
+.vp-item{display:flex;flex-direction:column;gap:2px;align-items:flex-start;background:var(--card);
+  border:1px solid var(--line);border-radius:8px;padding:9px 10px;cursor:pointer;text-align:left;
+  color:var(--ink-2);font:12.5px/1.2 var(--font);position:relative}
+.vp-item small{font:10px/1 var(--mono);color:var(--ink-3)}
+.vp-item:hover{border-color:var(--line-2)}
+.vp-item.on{border-color:var(--orange);background:rgba(232,87,58,.08);color:var(--ink);font-weight:600}
+.vp-item .vp-play{position:absolute;right:8px;top:50%;transform:translateY(-50%);
+  width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:var(--ink-3)}
+.vp-item .vp-play:hover{color:var(--orange);background:rgba(255,255,255,.08)}
+.vp-item.playing .vp-play{color:var(--orange)}
+.vp-item.playing{border-color:var(--orange)}
+.aex-card .aex-badge{font:9.5px/1 var(--mono);color:var(--ink-3);border:1px solid var(--line-2);
+  border-radius:4px;padding:3px 6px}
+.aex-card .bd{flex:1;min-width:0}
+.aex-card .tt{font-size:13px;font-weight:600;letter-spacing:-.01em}
+.aex-card .tx{font-size:11.5px;color:var(--ink-3);margin-top:3px;line-height:1.5;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aex-card .use2{appearance:none;border:1px solid var(--line-2);background:none;color:var(--ink-2);
+  font:11.5px/1 var(--font);font-weight:600;padding:7px 11px;border-radius:99px;cursor:pointer;flex:none}
+.aex-card .use2:hover{color:var(--ink);border-color:var(--orange);background:rgba(232,87,58,.08)}
+[hidden]{display:none!important}
 
 /* ── 17:55 增补：语言菜单 / 主题按钮 / 切换过渡 ── */
 body{transition:opacity .18s var(--ease)}
@@ -871,43 +903,73 @@ body.i18n-fade .taskbar .th{opacity:.25}
 
   <!-- ════════════════ 语音 ════════════════ -->
   <section class="view" id="view-tts">
-    <div class="hero">
-      <div class="hero-mark"><b>INDEXTTS2</b> 51 种音色 · 中文名直呼</div>
-      <h1>选个音色，<br/>这段话它来念。</h1>
-      <p>小宝、特朗普……51 个人物音色直接喊名字。支持语速、音量与情感微调，WAV 输出，适合口播配音与演示解说。</p>
+    <div class="hero compact">
+      <div class="hero-mark"><b>INDEXTTS2</b> 51 种音色 · 零样本克隆</div>
+      <h1>挑一个声音，或者给它一段你的。</h1>
+      <p>预置音色库直接选人开念；也可以用「语音克隆」上传 5~15 秒人声，让模型照着这个音色念。</p>
+    </div>
 
-      <div class="composer">
-        <textarea id="tts-text" placeholder="输入要合成的文字，小宝来念…"></textarea>
-        <div class="composer-bar">
-          <span class="chip">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg>
-            <select id="tts-voice" aria-label="音色">
-              <option value="default">default</option>
-              <option value="小宝">小宝</option>
-              <option value="特朗普">特朗普</option>
-            </select>
-          </span>
-          <span class="chip-num"><label for="tts-speed">SPEED</label><input id="tts-speed" type="number" value="1.0" min="0.5" max="2" step="0.1"/></span>
-          <span class="chip-num"><label for="tts-vol">VOL</label><input id="tts-vol" type="number" value="1.0" min="0" max="2" step="0.1"/></span>
-          <span class="chip-num" style="flex:1;max-width:160px"><label for="tts-emo">情感</label><input id="tts-emo" type="text" placeholder="可选"/></span>
-          <div class="composer-actions">
-            <button class="send-btn" id="tts-go" title="合成">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+    <div class="app-layout">
+      <div class="app-work">
+        <div class="composer">
+          <textarea id="tts-text" placeholder="输入要合成的文字，用你选/传的音色来念…" style="min-height:120px"></textarea>
+
+          <div class="opt-row">
+            <span class="lbl">音色来源</span>
+            <div class="seg" id="tts-modes">
+              <button data-tmode="preset" aria-pressed="true">语音合成</button>
+              <button data-tmode="clone" aria-pressed="false">语音克隆</button>
+            </div>
+            <button class="chip" id="vp-toggle" title="从预置音色库里选一个">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg>
+              <span id="vp-cur">选择音色</span>
             </button>
+            <span class="chip" id="tts-clone-chip" hidden style="gap:8px">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg>
+              <input id="tts-ref" type="file" accept="audio/*" aria-label="参考音频" style="max-width:190px" title="参考音色音频（5~15 秒人声）"/>
+            </span>
           </div>
+
+          <div class="vp-body" id="vp-body" hidden>
+            <div class="vp-search">
+              <input id="vp-search" type="search" placeholder="搜索音色名 / 英文键，如 小宝、小曹、bxf" autocomplete="off"/>
+              <span class="vp-cnt" id="vp-cnt"></span>
+            </div>
+            <div class="vp-grid" id="vp-grid"><div class="vp-empty">加载音色库…</div></div>
+          </div>
+
+          <div class="composer-bar">
+            <span class="chip-num"><label for="tts-speed">SPEED</label><input id="tts-speed" type="number" value="1.0" min="0.5" max="2" step="0.1"/></span>
+            <span class="chip-num"><label for="tts-vol">VOL</label><input id="tts-vol" type="number" value="1.0" min="0" max="2" step="0.1"/></span>
+            <span class="chip-num" style="flex:1;max-width:160px"><label for="tts-emo">情感</label><input id="tts-emo" type="text" placeholder="可选"/></span>
+            <div class="composer-actions">
+              <button class="send-btn" id="tts-go" title="合成">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="stream" style="margin-top:32px">
+          <div class="stream-h">
+            <h3>音频示例</h3>
+            <span class="cnt" id="aex-cnt">…</span>
+            <span class="cnt" style="color:var(--ink-3)">预置音色 / 语音克隆 各两条，点「载入」可直接复现</span>
+            <a class="btn btn-ghost btn-sm clr" href="/voices/refs/示例音色01.wav" download>下载示例参考音频</a>
+          </div>
+          <div class="grid" id="aex-grid"></div>
         </div>
       </div>
     </div>
 
-    <div class="stream">
-      <div class="stream-h">
-        <h3>生成结果</h3><span class="cnt" id="tts-cnt">0</span>
-        <button class="btn btn-ghost btn-sm clr" id="tts-clr" hidden>清空</button>
+    <aside class="taskbar" id="a-taskbar">
+      <div class="handle" id="a-taskbar-handle">任务列表</div>
+      <div class="th"><h3>任务列表</h3><span class="tag">历史 <span id="a-hist-n"></span></span></div>
+      <div class="tsub">点音频可播放，新任务排在最上面</div>
+      <div class="tlist" id="tts-history-body">
+        <div class="empty" style="margin:8px 0 4px"><b>暂无历史</b>合成完成后会出现在这里。</div>
       </div>
-      <div class="grid" id="tts-grid">
-        <div class="empty"><b>还没有结果</b>合成的 WAV 会出现在这里。</div>
-      </div>
-    </div>
+    </aside>
   </section>
 
   <!-- ════════════════ 设置 ════════════════ -->
@@ -1078,6 +1140,13 @@ document.querySelectorAll('[data-vmode]').forEach(b => {
       const capEl2 = s.querySelector(".cap");
       if (capEl2) capEl2.textContent = "REF " + i;
     });
+  });
+});
+
+/* ── 任务列表：展开/收缩 ── */
+document.querySelectorAll(".taskbar .handle").forEach(h => {
+  h.addEventListener("click", () => {
+    h.closest(".taskbar").classList.toggle("collapsed");
   });
 });
 
@@ -1661,7 +1730,7 @@ loadExamples();
 const streams = {};
 const resultMeta = {};
 function nowTaskCard(kind, label){
-  const gridId = kind === "video" ? "v-history-body" : "history-body";
+  const gridId = kind === "video" ? "v-history-body" : kind === "audio" ? "tts-history-body" : "history-body";
   const grid = $(gridId);
   if (!grid) return null;
   grid.querySelector(".tcard.now")?.remove();
@@ -1682,11 +1751,11 @@ function nowTaskCard(kind, label){
   return card;
 }
 function stageDone(kind){
-  const gridId = kind === "video" ? "v-history-body" : "history-body";
+  const gridId = kind === "video" ? "v-history-body" : kind === "audio" ? "tts-history-body" : "history-body";
   $(gridId)?.querySelector(".tcard.now")?.remove();
 }
 function stageFailed(kind, msg){
-  const gridId = kind === "video" ? "v-history-body" : "history-body";
+  const gridId = kind === "video" ? "v-history-body" : kind === "audio" ? "tts-history-body" : "history-body";
   const card = $(gridId)?.querySelector(".tcard.now");
   if (!card) return;
   card.classList.add("failed");
@@ -1796,7 +1865,7 @@ function stream(id, kind){
     clear(){ grid.innerHTML = ""; this.n = 0; this.sync(); },
     sync(){
       const cntMap = { "result-body": "recent-n", "history-body": "hist-n",
-        "v-result-body": "v-recent-n", "v-history-body": "v-hist-n" };
+        "v-result-body": "v-recent-n", "v-history-body": "v-hist-n", "tts-history-body": "a-hist-n" };
       const cntId = cntMap[id];
       if (cntId){ const el = $(cntId); if (el) el.textContent = this.n > 0 ? "· " + this.n : ""; }
       const cntEl = $(id + "-cnt");
@@ -1808,7 +1877,6 @@ function stream(id, kind){
   streams[id] = s;
   return s;
 }
-$("tts-clr").onclick = () => stream("tts-grid","audio").clear();
 
 /* ── 文生图 ── */
 $("t2i-go").addEventListener("click", async () => {
@@ -1895,26 +1963,162 @@ $("t2v-go").addEventListener("click", async () => {
   setBusy(btn, false);
 });
 
-/* ── 语音 ── */
+/* ── 音色库 / 语音合成 / 语音克隆 ── */
+const voiceLib = { all: [] };
+let ttsMode = { cur: "preset" };
+let curVoice = { key: "", name: "" };
+let ttsRefFile = null;
+const aexList = [
+  { name: "预置音色 · 小宝", voice: "bxf", text: "大家好，我是小宝，欢迎使用本机 AI 工坊。" },
+  { name: "预置音色 · 小宝（示例二）", voice: "bxf", text: "这条语音用预置音色直接生成，点载入可以复现。" },
+  { name: "语音克隆 · 参考音色01", voice: "示例音色01", ref: "示例音色01.wav", text: "这条语音用上传的参考音频克隆音色生成。" },
+  { name: "语音克隆 · 参考音色02", voice: "示例音色02", ref: "示例音色02.wav", text: "上传五到十五秒的干净人声，模型就会照着这个音色念。" },
+];
+async function loadVoices(){
+  const box = $("vp-grid");
+  if (!box) return;
+  try {
+    const d = await api("/api/voices");
+    voiceLib.all = d.voices || [];
+    renderVoiceGrid();
+  } catch(e){
+    box.innerHTML = `<div class="vp-empty">音色库加载失败：${esc(e.message)}</div>`;
+  }
+}
+function renderVoiceGrid(){
+  const box = $("vp-grid");
+  if (!box) return;
+  const q = ($("vp-search").value || "").trim().toLowerCase();
+  const list = voiceLib.all.filter(v => !q || v.name.toLowerCase().includes(q) || v.key.toLowerCase().includes(q));
+  const cnt = $("vp-cnt");
+  if (cnt) cnt.textContent = q ? `${list.length} / ${voiceLib.all.length}` : String(voiceLib.all.length);
+  if (!list.length){ box.innerHTML = `<div class="vp-empty">没有匹配的音色</div>`; return; }
+  box.innerHTML = list.map(v =>
+    `<button class="vp-item${curVoice.key === v.key ? " on" : ""}" data-k="${esc(v.key)}" title="试听">
+       ${esc(v.name)}<small>${esc(v.key)}</small>
+       <span class="vp-play" title="试听"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
+     </button>`).join("");
+  box.querySelectorAll(".vp-item").forEach(b => b.addEventListener("click", (e) => {
+    const play = e.target.closest(".vp-play");
+    if (play){ e.stopPropagation(); previewVoice(b.dataset.k, b); return; }
+    pickVoice(b.dataset.k);
+  }));
+}
+let voicePreviewEl = null;
+function previewVoice(key, btn){
+  if (voicePreviewEl){ voicePreviewEl.pause(); voicePreviewEl = null; }
+  const v = voiceLib.all.find(x => x.key === key);
+  if (!v || !v.url) return;
+  const a = new Audio(v.url);
+  voicePreviewEl = a;
+  btn.classList.add("playing");
+  a.onended = () => { btn.classList.remove("playing"); voicePreviewEl = null; };
+  a.onerror = () => { btn.classList.remove("playing"); voicePreviewEl = null; };
+  a.play().catch(() => { btn.classList.remove("playing"); voicePreviewEl = null; });
+}
+function pickVoice(key){
+  const v = voiceLib.all.find(x => x.key === key);
+  if (!v) return;
+  curVoice = { key: v.key, name: v.name };
+  const cur = $("vp-cur");
+  if (cur) cur.textContent = v.name;
+  renderVoiceGrid();
+}
+(function(){
+  const toggle = $("vp-toggle");
+  if (!toggle) return;
+  toggle.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const b = $("vp-body");
+    b.hidden = !b.hidden;
+    if (!b.hidden){ loadVoices(); const s = $("vp-search"); if (s) s.focus(); }
+  });
+  document.addEventListener("click", (e) => {
+    const b = $("vp-body");
+    if (b && !b.hidden && !b.contains(e.target) && !e.target.closest("#vp-toggle")) b.hidden = true;
+  });
+  const search = $("vp-search");
+  if (search){
+    search.addEventListener("input", renderVoiceGrid);
+    search.addEventListener("keydown", (e) => { if (e.key === "Escape") $("vp-body").hidden = true; });
+  }
+})();
+(function(){
+  const ref = $("tts-ref");
+  if (ref) ref.addEventListener("change", () => { ttsRefFile = ref.files[0] || null; });
+})();
+document.querySelectorAll("#tts-modes [data-tmode]").forEach(b => {
+  b.addEventListener("click", () => {
+    ttsMode.cur = b.dataset.tmode;
+    document.querySelectorAll("#tts-modes [data-tmode]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    const vt = $("vp-toggle");
+    if (vt) vt.hidden = ttsMode.cur !== "preset";
+    const cc = $("tts-clone-chip");
+    if (cc) cc.hidden = ttsMode.cur !== "clone";
+  });
+});
+function renderAudioExamples(){
+  const grid = $("aex-grid");
+  if (!grid) return;
+  const cnt = $("aex-cnt");
+  if (cnt) cnt.textContent = aexList.length;
+  grid.innerHTML = aexList.map((x, i) => `
+    <div class="aex-card" data-i="${i}">
+      <span class="aex-badge" title="${x.ref ? "克隆" : "预置"}">${x.ref ? "克隆" : "预置"}</span>
+      <div class="bd">
+        <div class="tt">${esc(x.name)}</div>
+        <div class="tx">${esc(x.text)}</div>
+      </div>
+      <button class="use2" data-use="${i}">载入</button>
+    </div>`).join("");
+  grid.querySelectorAll(".use2").forEach(b => b.addEventListener("click", () => {
+    const x = aexList[+b.dataset.use];
+    document.querySelector('.tabs [data-view="tts"]').click();
+    const ta = $("tts-text");
+    ta.value = x.text; ta.focus();
+    if (x.voice){
+      if (x.ref){
+        document.querySelector('#tts-modes [data-tmode="clone"]').click();
+        toast("已载入文字，参考音频请重新选择");
+      } else {
+        document.querySelector('#tts-modes [data-tmode="preset"]').click();
+        const v = voiceLib.all.find(v => v.key === x.voice);
+        if (v) pickVoice(v.key);
+        else toast("音色库未加载完成，请重新选择音色", false);
+      }
+    }
+    if (!x.ref) toast("已载入文字和音色，按发送即可复现");
+  }));
+}
 $("tts-go").addEventListener("click", async () => {
   const text = $("tts-text").value.trim();
-  if (!text) return toast("请输入文本", false);
+  if (!text) return toast("请输入要合成的文字", false);
   const fd = new FormData();
   fd.append("text", text);
-  fd.append("voice", $("tts-voice").value);
-  fd.append("speed", $("tts-speed").value);
-  fd.append("volume", $("tts-vol").value);
-  fd.append("emotion", $("tts-emo").value);
+  fd.append("speed", $("tts-speed").value || "1.0");
+  fd.append("volume", $("tts-vol").value || "1.0");
+  fd.append("emotion", $("tts-emo").value || "");
+  if (ttsMode.cur === "clone"){
+    if (!ttsRefFile) return toast("请先上传一段 5~15 秒的参考人声", false);
+    fd.append("prompt_audio", ttsRefFile);
+  } else {
+    if (!curVoice.key) return toast("请先从音色库里选一个音色", false);
+    fd.append("voice_key", curVoice.key);
+  }
   const btn = $("tts-go");
   setBusy(btn, true);
-  const cell = stream("tts-grid","audio").busy("语音");
+  const label = ttsMode.cur === "preset" ? curVoice.name : "语音克隆";
+  const cell = stream("tts-history-body","audio").busy("语音 · " + label);
   try {
     const d = await api("/api/tts", { method:"POST", body: fd });
-    cell.remove();
-    stream("tts-grid","audio").add(d.url, d.filename, $("tts-voice").value || "default");
-  } catch(e){ cell.remove(); toast(e.message, false); }
+    lastSubmit = text;
+    cell.remove(); stageDone("audio");
+    stream("tts-history-body","audio").add(d.url, d.filename, label, { prompt: text, modeLabel: label });
+  } catch(e){ cell.remove(); stageFailed("audio", e.message); toast(e.message, false); }
   setBusy(btn, false);
 });
+loadVoices();
+renderAudioExamples();
 
 /* ── 设置 ── */
 let cfg = {};
@@ -2169,6 +2373,7 @@ const DICT = {
   "输入要合成的文字，用你选/传的音色来念…": ["Type the text to synthesize; your chosen or uploaded voice reads it…", "輸入要合成的文字，用你選/傳的音色來念…"],
   "音色来源": ["Voice source", "音色來源"],
   "预置音色": ["Preset voice", "預設音色"],
+  "语音合成": ["Text to Speech", "語音合成"],
   "语音克隆": ["Voice clone", "語音克隆"],
   "选择音色": ["Choose voice", "選擇音色"],
   "从预置音色库里选一个": ["Pick from the preset library", "從預設音色庫裡選一個"],

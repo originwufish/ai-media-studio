@@ -135,6 +135,7 @@ const DICT = {
   "输入要合成的文字，用你选/传的音色来念…": ["Type the text to synthesize; your chosen or uploaded voice reads it…", "輸入要合成的文字，用你選/傳的音色來念…"],
   "音色来源": ["Voice source", "音色來源"],
   "预置音色": ["Preset voice", "預設音色"],
+  "语音合成": ["Text to Speech", "語音合成"],
   "语音克隆": ["Voice clone", "語音克隆"],
   "选择音色": ["Choose voice", "選擇音色"],
   "从预置音色库里选一个": ["Pick from the preset library", "從預設音色庫裡選一個"],
