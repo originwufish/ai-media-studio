@@ -1,0 +1,134 @@
+
+/* ── 文生图 ── */
+$("t2i-go").addEventListener("click", async () => {
+  const prompt = $("t2i-prompt").value.trim();
+  if (!prompt) return toast("请输入提示词", false);
+  const model = $("t2i-model").value;
+  const fd = new FormData();
+  fd.append("prompt", prompt);
+  fd.append("model", model);
+  fd.append("aspect_ratio", t2i_ar);
+  fd.append("resolution", t2i_res);
+  fd.append("batch", t2i_batch);
+  fd.append("refine", model === "qwen2.1" ? "true" : "false");
+  const btn = $("t2i-go");
+  setBusy(btn, true);
+  const modelLabel = model === "z-image" ? "Z-Image" : "Qwen 2.1";
+  const cell = stream("history-body","image").busy("文生图 · " + modelLabel);
+  lastSubmit.image = prompt;
+  lastSubmit.imageChips = [modelLabel, t2i_ar, t2i_res, "张数 " + t2i_batch];
+  try {
+    const d = await api("/api/image/text2img", { method:"POST", body: fd });
+    cell.remove();
+  } catch(e){ cell.remove(); stageFailed("image", e.message); toast(e.message, false); }
+  setBusy(btn, false);
+});
+
+/* ── 编辑图片（多图）── */
+const editFiles = [null, null, null];
+document.querySelectorAll(".edit-slot").forEach((slot, i) => {
+  const drop = slot.querySelector(".drop");
+  const inp = slot.querySelector("input[type=file]");
+  drop.addEventListener("click", () => inp.click());
+  drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", e => {
+    e.preventDefault(); drop.classList.remove("over");
+    const f = e.dataTransfer.files[0];
+    if (f && f.type.startsWith("image/")) setEditFile(i, f);
+  });
+  inp.addEventListener("change", () => { if (inp.files[0]) setEditFile(i, inp.files[0]); });
+});
+function setEditFile(i, f){
+  editFiles[i] = f;
+  const slot = document.querySelectorAll(".edit-slot")[i];
+  const drop = slot.querySelector(".drop");
+  drop.classList.add("has");
+  const img = drop.querySelector("img") || document.createElement("img");
+  img.src = URL.createObjectURL(f);
+  drop.appendChild(img);
+  const cap = slot.querySelector(".cap");
+  if (cap) cap.textContent = f.name.slice(0, 18);
+}
+$("edit-go").addEventListener("click", async () => {
+  if (!editFiles[0]) return toast("请先上传主图", false);
+  const prompt = $("edit-prompt").value.trim();
+  if (!prompt) return toast("请输入修改方向", false);
+  const fd = new FormData();
+  fd.append("file", editFiles[0]);
+  if (editFiles[1]) fd.append("file_1", editFiles[1]);
+  if (editFiles[2]) fd.append("file_2", editFiles[2]);
+  fd.append("prompt", prompt);
+  fd.append("aspect_ratio", edit_ar);
+  fd.append("resolution", edit_res);
+  fd.append("refine", "true");
+  const btn = $("edit-go");
+  setBusy(btn, true);
+  const cell = stream("history-body","image").busy("编辑图片" + (editFiles[1]||editFiles[2] ? " · 多参考" : ""));
+  lastSubmit.image = prompt;
+  lastSubmit.imageChips = ["Qwen 2.1 编辑", edit_ar, edit_res];
+  try {
+    const d = await api("/api/image/img2img", { method:"POST", body: fd });
+    cell.remove();
+  } catch(e){ cell.remove(); stageFailed("image", e.message); toast(e.message, false); }
+  setBusy(btn, false);
+});
+
+/* ── 视频 ──（VMODES/vmode 已在 part4 定义）── */
+const vFiles = [null, null, null];
+document.querySelectorAll("[data-vmode]").forEach(b => {
+  b.addEventListener("click", () => {
+    vmode = b.dataset.vmode;
+    document.querySelectorAll("[data-vmode]").forEach(x => x.setAttribute("aria-selected", String(x === b)));
+    const slots = $("v-slots");
+    slots.hidden = VMODES[vmode].slots.length === 0;
+    VMODES[vmode].slots.forEach((i, idx) => {
+      const cap = $("v-slotcap-" + i);
+      if (cap) cap.textContent = i === 0 ? (vmode === "firstlast" ? "首帧" : "参考图") : i === 1 ? (vmode === "firstlast" ? "尾帧" : "参考图") : "参考 3";
+    });
+  });
+});
+VMODES[vmode].slots.forEach(i => {
+  const drop = $("v-slot-" + i);
+  const inp = $("v-file-" + i);
+  drop.addEventListener("click", () => inp.click());
+  drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", e => {
+    e.preventDefault(); drop.classList.remove("over");
+    const f = e.dataTransfer.files[0];
+    if (f && f.type.startsWith("image/")) setVFile(i, f);
+  });
+  inp.addEventListener("change", () => { if (inp.files[0]) setVFile(i, inp.files[0]); });
+});
+function setVFile(i, f){
+  vFiles[i] = f;
+  const drop = $("v-slot-" + i);
+  drop.classList.add("has");
+  const img = drop.querySelector("img") || document.createElement("img");
+  img.src = URL.createObjectURL(f);
+  drop.appendChild(img);
+}
+$("t2v-go").addEventListener("click", async () => {
+  const prompt = $("t2v-prompt").value.trim();
+  if (!prompt) return toast("请输入提示词", false);
+  const fd = new FormData();
+  fd.append("mode", vmode);
+  fd.append("prompt", prompt);
+  fd.append("duration", $("t2v-dur").value);
+  fd.append("aspect_ratio", t2v_ar);
+  fd.append("resolution", t2v_res);
+  VMODES[vmode].slots.forEach(i => {
+    if (vFiles[i]) fd.append("file_" + i, vFiles[i]);
+  });
+  const btn = $("t2v-go");
+  setBusy(btn, true);
+  const label = VMODES[vmode].label;
+  const cell = stream("v-history-body","video").busy(label);
+  lastSubmit.video = prompt;
+  try {
+    const d = await api("/api/video/generate", { method:"POST", body: fd });
+    onResult({ kind:"video", url:d.url, filename:d.filename, duration:$("t2v-dur").value });
+  } catch(e){ stageFailed("video", e.message); toast(e.message, false); }
+  setBusy(btn, false);
+});

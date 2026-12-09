@@ -1,0 +1,26 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    volumes:
+      - ./backend/workflows:/app/workflows
+      - media_output:/app/output
+    environment:
+      - COMFYUI_HOST=${COMFYUI_HOST}
+      - COMFYUI_PORT=${COMFYUI_PORT}
+      - COMFYUI_WS_PORT=${COMFYUI_WS_PORT}
+      - TTS_HOST=${TTS_HOST}
+      - TTS_PORT=${TTS_PORT}
+      - WORKFLOW_IMAGE=${WORKFLOW_IMAGE:-text2image.json}
+      - WORKFLOW_IMAGE2IMAGE=${WORKFLOW_IMAGE2IMAGE:-img2img.json}
+      - WORKFLOW_VIDEO=${WORKFLOW_VIDEO:-text2video.json}
+      - WORKFLOW_IMAGE2VIDEO=${WORKFLOW_IMAGE2VIDEO:-img2video.json}
+      - WORKFLOW_MUSIC=${WORKFLOW_MUSIC:-text2music.json}
+      - OUTPUT_DIR=/app/output
+    restart: unless-stopped
+
+volumes:
+  media_output:

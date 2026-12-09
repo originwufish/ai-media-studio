@@ -1,0 +1,485 @@
+{
+  "4": {
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "type": "minimax",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "加载CLIP"
+    }
+  },
+  "5": {
+    "inputs": {
+      "vae_name": "minimax_h3_video_vae_fp16.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "加载VAE"
+    }
+  },
+  "6": {
+    "inputs": {
+      "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "加载VAE"
+    }
+  },
+  "8": {
+    "inputs": {
+      "unet_name": "minimax_h3_fl2va_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "UNet加载器"
+    }
+  },
+  "9": {
+    "inputs": {
+      "unet_name": "minimax_h3_ref2va_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "UNet加载器"
+    }
+  },
+  "61": {
+    "inputs": {
+      "image": "P09.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "加载图像"
+    }
+  },
+  "62": {
+    "inputs": {
+      "images": [
+        "63",
+        0
+      ]
+    },
+    "class_type": "PreviewImage",
+    "_meta": {
+      "title": "预览图像"
+    }
+  },
+  "63": {
+    "inputs": {
+      "aspect_ratio": "original",
+      "proportional_width": 1,
+      "proportional_height": 1,
+      "fit": "crop",
+      "method": "lanczos",
+      "round_to_multiple": "32",
+      "scale_to_side": "total_pixel(kilo pixel)",
+      "scale_to_length": 1536,
+      "background_color": "#000000",
+      "image": [
+        "61",
+        0
+      ]
+    },
+    "class_type": "LayerUtility: ImageScaleByAspectRatio V2",
+    "_meta": {
+      "title": "LayerUtility: ImageScaleByAspectRatio V2"
+    }
+  },
+  "83": {
+    "inputs": {
+      "text": "# 第六段：父与子的沉寂（15秒）\n\n# 主体定义：\n\n<主体1>是图1中的儿子。\n<主体2>是图2中的父亲。\n<主体3>是图3中的家庭客厅场景。\n\n# 内容概述：\n\n【图像参考】15秒家庭戏剧风格视频片段，场景搭建在<主体3>家庭客厅。<主体1>儿子与<主体2>父亲在客厅对话，深度展现台湾普通父子面对强制征兵的无奈、挣扎与沉重忧愁。<主体1>样貌参照图1；<主体2>样貌参照图2；<主体3>客厅参照图3。\n\n# 保留要素分析：\n\n<主体1>（登场镜头[镜头1]、[镜头2]、[镜头3]）：完整保留——参照图1全部特征。\n<主体2>（登场镜头[镜头1]、[镜头2]、[镜头3]）：完整保留——参照图2全部特征。\n<主体3>（登场镜头[镜头1]、[镜头2]、[镜头3]）：完整保留——参照图3全部场景元素。\n\n# 详细画面描述：\n\n目标视频为写实电影质感，室内暖光环境，整体15秒，共3个镜头。画面全过程纯净无字幕。\n\n【镜头1】00:00-00:05，切至家庭客厅双人中景。<主体1>儿子与<主体2>父亲并排坐在<主体3>客厅沙发上，电视光影在两人脸上闪烁。第1秒时<主体1>儿子转头看向父亲，双手紧紧捏着手中的征兵通知单，眼神充满不安与迷茫，带有情绪地讲出台词。\n\n<主体1>向<主体2>说出台词：\n[中文] 爸，这次强制征兵连我也逃不掉，真打起来该怎么办？\n讲完台词后，<主体1>眼神发虚，低头盯着手中的通知单。全过程画面保持无字幕状态。\n\n【镜头2】00:05-00:10，切至<主体2>父亲的正面中近景特写。<主体2>父亲听完后表情瞬间凝固，转头看向儿子，眼中泛起血丝，嘴唇微张欲言又止。他紧扣的双手上青筋显露，随后长长地叹了一口气，带有沉重与无奈讲出台词。\n\n<主体2>向<主体1>说出台词：\n[中文] 我们这种普通人家，除了认命，还能怎样……\n讲完台词后，<主体2>父亲眼神黯淡地低垂下去，叹息一声。全过程画面保持无字幕状态。\n\n【镜头3】00:10-00:15，切至客厅全景固定镜头。<主体1>儿子低下头不再说话，<主体2>父亲缓缓靠向沙发靠背，眼神空洞地看着电视画面。室内只剩下电视光影在两人脸上不断变幻，镜头缓慢拉远收束。全过程画面保持无字幕状态。\n\n# 声音设计：\n\n【声音设计】\n原生立体声：室内安静白噪声底噪（全片持续）、电视微弱背景杂音（全片持续）、捏紧纸张的微弱声响（00:01-00:03）、<主体2>父亲沉重的长叹气声（00:06.5-00:08）；H3 原生音频方向：<主体1>不安的台词语音（00:01-00:04.5）、<主体2>沉重无奈的台词语音（00:07-00:09.5），无背景音乐。"
+    },
+    "class_type": "Text",
+    "_meta": {
+      "title": "𝙆 文本"
+    }
+  },
+  "84": {
+    "inputs": {
+      "value": 15
+    },
+    "class_type": "PrimitiveFloat",
+    "_meta": {
+      "title": "视频时长（秒）"
+    }
+  },
+  "91": {
+    "inputs": {
+      "frame_rate": 24,
+      "loop_count": 0,
+      "filename_prefix": "H3_Ref2VA",
+      "format": "video/h265-mp4",
+      "pix_fmt": "yuv420p10le",
+      "crf": 19,
+      "save_metadata": false,
+      "trim_to_audio": false,
+      "pingpong": false,
+      "save_output": true,
+      "images": [
+        "305",
+        0
+      ],
+      "audio": [
+        "305",
+        1
+      ]
+    },
+    "class_type": "VHS_VideoCombine",
+    "_meta": {
+      "title": "Video Combine 🎥🅥🅗🅢"
+    }
+  },
+  "92": {
+    "inputs": {
+      "expression": "max(5, round(a * 24)) + (5 - (max(5, round(a * 24)) % 17)) % 17",
+      "values.a": [
+        "84",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "数学表达式"
+    }
+  },
+  "97": {
+    "inputs": {
+      "image": "P05.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "加载图像"
+    }
+  },
+  "99": {
+    "inputs": {
+      "aspect_ratio": "original",
+      "proportional_width": 1,
+      "proportional_height": 1,
+      "fit": "crop",
+      "method": "lanczos",
+      "round_to_multiple": "32",
+      "scale_to_side": "total_pixel(kilo pixel)",
+      "scale_to_length": 1536,
+      "background_color": "#000000",
+      "image": [
+        "97",
+        0
+      ]
+    },
+    "class_type": "LayerUtility: ImageScaleByAspectRatio V2",
+    "_meta": {
+      "title": "LayerUtility: ImageScaleByAspectRatio V2"
+    }
+  },
+  "100": {
+    "inputs": {
+      "images": [
+        "99",
+        0
+      ]
+    },
+    "class_type": "PreviewImage",
+    "_meta": {
+      "title": "预览图像"
+    }
+  },
+  "101": {
+    "inputs": {
+      "image": "P06.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "加载图像"
+    }
+  },
+  "102": {
+    "inputs": {
+      "aspect_ratio": "original",
+      "proportional_width": 1,
+      "proportional_height": 1,
+      "fit": "crop",
+      "method": "lanczos",
+      "round_to_multiple": "32",
+      "scale_to_side": "total_pixel(kilo pixel)",
+      "scale_to_length": 1536,
+      "background_color": "#000000",
+      "image": [
+        "101",
+        0
+      ]
+    },
+    "class_type": "LayerUtility: ImageScaleByAspectRatio V2",
+    "_meta": {
+      "title": "LayerUtility: ImageScaleByAspectRatio V2"
+    }
+  },
+  "103": {
+    "inputs": {
+      "images": [
+        "102",
+        0
+      ]
+    },
+    "class_type": "PreviewImage",
+    "_meta": {
+      "title": "预览图像"
+    }
+  },
+  "105": {
+    "inputs": {
+      "aspect_ratio": "16:9 (Widescreen)",
+      "megapixels": 0.9,
+      "multiple": 32
+    },
+    "class_type": "ResolutionSelector",
+    "_meta": {
+      "title": "分辨率选择器"
+    }
+  },
+  "108": {
+    "inputs": {
+      "prompt": [
+        "83",
+        0
+      ],
+      "width": [
+        "105",
+        0
+      ],
+      "height": [
+        "105",
+        1
+      ],
+      "length": [
+        "92",
+        1
+      ],
+      "ref_image_size": "max",
+      "clip": [
+        "4",
+        0
+      ],
+      "vae": [
+        "5",
+        0
+      ],
+      "audio_vae": [
+        "6",
+        0
+      ],
+      "ref_images.ref_image_0": [
+        "99",
+        0
+      ],
+      "ref_images.ref_image_1": [
+        "102",
+        0
+      ],
+      "ref_images.ref_image_2": [
+        "129",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3ReferenceToVideo",
+    "_meta": {
+      "title": "MiniMax H3 Reference to Video"
+    }
+  },
+  "114": {
+    "inputs": {
+      "model": [
+        "8",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3MemoryEfficientSageAttentionPatch",
+    "_meta": {
+      "title": "MiniMax H3 Mem Eff Sage Attention Patch"
+    }
+  },
+  "125": {
+    "inputs": {
+      "model": [
+        "9",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3MemoryEfficientSageAttentionPatch",
+    "_meta": {
+      "title": "MiniMax H3 Mem Eff Sage Attention Patch"
+    }
+  },
+  "129": {
+    "inputs": {
+      "aspect_ratio": "original",
+      "proportional_width": 1,
+      "proportional_height": 1,
+      "fit": "crop",
+      "method": "lanczos",
+      "round_to_multiple": "32",
+      "scale_to_side": "total_pixel(kilo pixel)",
+      "scale_to_length": 1536,
+      "background_color": "#000000",
+      "image": [
+        "132",
+        0
+      ]
+    },
+    "class_type": "LayerUtility: ImageScaleByAspectRatio V2",
+    "_meta": {
+      "title": "LayerUtility: ImageScaleByAspectRatio V2"
+    }
+  },
+  "130": {
+    "inputs": {
+      "images": [
+        "129",
+        0
+      ]
+    },
+    "class_type": "PreviewImage",
+    "_meta": {
+      "title": "预览图像"
+    }
+  },
+  "132": {
+    "inputs": {
+      "image": "E07.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "加载图像"
+    }
+  },
+  "186": {
+    "inputs": {
+      "lora_name": "minimax_h3_turbo_v4_step600_comfyui_T8-convert.safetensors",
+      "strength_model": 1.0000000000000002,
+      "model": [
+        "114",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "LoRA加载器（仅模型）"
+    }
+  },
+  "187": {
+    "inputs": {
+      "lora_name": "minimax_h3_turbo_v4_step600_comfyui_T8-convert.safetensors",
+      "strength_model": 1.0000000000000002,
+      "model": [
+        "125",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "LoRA加载器（仅模型）"
+    }
+  },
+  "243": {
+    "inputs": {
+      "noise_seed": 285672427171725
+    },
+    "class_type": "RandomNoise",
+    "_meta": {
+      "title": "随机噪波"
+    }
+  },
+  "246": {
+    "inputs": {
+      "model": [
+        "187",
+        0
+      ],
+      "conditioning": [
+        "108",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "基本引导器"
+    }
+  },
+  "247": {
+    "inputs": {
+      "noise": [
+        "243",
+        0
+      ],
+      "guider": [
+        "246",
+        0
+      ],
+      "sampler": [
+        "249",
+        0
+      ],
+      "sigmas": [
+        "248",
+        0
+      ],
+      "latent_image": [
+        "108",
+        1
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "自定义采样器（高级）"
+    }
+  },
+  "248": {
+    "inputs": {
+      "scheduler": "beta",
+      "steps": 6,
+      "denoise": 1,
+      "model": [
+        "187",
+        0
+      ]
+    },
+    "class_type": "BasicScheduler",
+    "_meta": {
+      "title": "基本调度器"
+    }
+  },
+  "249": {
+    "inputs": {
+      "sampler_name": "euler"
+    },
+    "class_type": "KSamplerSelect",
+    "_meta": {
+      "title": "K采样器选择"
+    }
+  },
+  "305": {
+    "inputs": {
+      "av_latent": [
+        "247",
+        0
+      ],
+      "video_vae": [
+        "5",
+        0
+      ],
+      "audio_vae": [
+        "6",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3AVDecodeT8",
+    "_meta": {
+      "title": "MiniMax H3 AV Decode (T8)"
+    }
+  }
+}

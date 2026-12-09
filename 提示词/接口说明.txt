@@ -1,0 +1,155 @@
+# /img2video 接口调用说明
+
+图生视频接口，基于 `Minimax_all.json`（MiniMax H3 多合一工作流）。
+通过 **`mode` 参数**选择生成模式：`single`（单图）/ `first_last`（首尾帧）/ `universal`（全能参考）。
+
+> **不传 `mode` 参数时，默认走 `single`（单图生成视频）**，即：上传 1 张图即可调用。
+
+---
+
+## 一、接口信息
+
+| 项目 | 内容 |
+|---|---|
+| 路径 | `POST /img2video` |
+| Content-Type | `multipart/form-data` |
+| 默认端口 | `8888` / `8890` |
+| 返回 | `task_id`（用于轮询任务状态与获取结果） |
+| 底层模型 | MiniMax H3（`model` 参数强制为 `minimax_h3`，传其他值无效但不会报错） |
+
+---
+
+## 二、参数说明
+
+| 参数 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|
+| `mode` | string | 否 | `single` | `single` / `first_last` / `universal` |
+| `images` | file[] | **是** | — | 参考图（png/jpg 等），数量由 mode 决定 |
+| `audios` | file[] | 否 | 无 | 参考音频，**仅 `universal` 模式可用**（0-3 个） |
+| `videos` | file[] | 否 | 无 | 参考视频，**仅 `universal` 模式可用**（0-2 个） |
+| `model` | string | 否 | `minimax` | 忽略，固定走 `minimax_h3` |
+| `width` | int | 否 | 无 | 目标宽；不传则按第一张图比例自适应 |
+| `height` | int | 否 | 无 | 目标高；不传则按第一张图比例自适应 |
+| `length` | int | 否 | `15` | 视频时长（秒） |
+| `prompt` | string | 否 | 风格化默认提示词 | 画面描述 |
+| `megapixels` | float | 否 | 自适应 | ResolutionSelector 档位，**硬上限 0.9**，超出自动钳制 |
+
+### mode 与文件数量对应关系
+
+| mode | 中文含义 | images | audios | videos |
+|---|---|---|---|---|
+| `single` | 单图生成视频 | 1 | 0 | 0 |
+| `first_last` | 首尾帧生成视频 | 2 | 0 | 0 |
+| `universal` | 全能参考生成视频 | 1-6 | 0-3 | 0-2 |
+
+> 数量超出范围时返回 400 错误，例如 `single` 模式传 2 张图会报错。
+
+---
+
+## 三、调用示例
+
+### 1. 不传 mode（默认 single，单图生成视频）
+
+```bash
+curl -X POST http://127.0.0.1:8888/img2video \
+  -F "images=@/path/to/first.png" \
+  -F "prompt=人物在雨中漫步，电影感运镜"
+```
+
+### 2. mode=single（显式单图生成视频，等价于不传）
+
+```bash
+curl -X POST http://127.0.0.1:8888/img2video \
+  -F "mode=single" \
+  -F "images=@/path/to/first.png" \
+  -F "length=10" \
+  -F "width=1280" \
+  -F "height=720"
+```
+
+### 3. mode=first_last（首尾帧生成视频）
+
+```bash
+curl -X POST http://127.0.0.1:8888/img2video \
+  -F "mode=first_last" \
+  -F "images=@/path/to/first.png" \
+  -F "images=@/path/to/last.png" \
+  -F "prompt=镜头从开场过渡到结尾，人物转身"
+```
+
+> `first_last` 模式下两张图会按上传顺序分别作为首帧与尾帧。
+
+### 4. mode=universal（全能参考：多图 + 音频 + 视频）
+
+```bash
+curl -X POST http://127.0.0.1:8888/img2video \
+  -F "mode=universal" \
+  -F "images=@/path/to/img1.png" \
+  -F "images=@/path/to/img2.png" \
+  -F "images=@/path/to/img3.png" \
+  -F "audios=@/path/to/music.mp3" \
+  -F "videos=@/path/to/clip.mp4" \
+  -F "prompt=主体按参考图形象，动作节奏跟随参考视频，配乐风格参考音频" \
+  -F "length=15"
+```
+
+最多支持：6 张图 + 3 个音频 + 2 个视频，数量在范围内自由组合（如 1 图 + 1 音频 + 1 视频也可）。
+
+---
+
+## 四、响应与结果获取
+
+### 1. 提交成功
+
+```json
+{
+  "task_id": "3f2a9c1e-...-...",
+  "status": "queued",
+  "mode": "single"
+}
+```
+
+### 2. 轮询任务状态
+
+```bash
+curl http://127.0.0.1:8888/tasks/3f2a9c1e-...-...
+```
+
+```json
+{
+  "status": "running",          // queued → initializing → running → completed / failed
+  "percent": "67",
+  "duration_sec": 12.34,
+  "result": null
+}
+```
+
+### 3. 获取最终结果（完成后）
+
+```bash
+curl http://127.0.0.1:8888/tasks/3f2a9c1e-...-.../result
+```
+
+```json
+{
+  "videos": {
+    "video_path_0": "/k3s/comfyui/videos/3f2a9c1e-....mp4"
+  }
+}
+```
+
+> `video_path_0` 为 MinIO 地址；若 MinIO 上传失败会兜底为 `/static/日期/xxx.mp4`（服务静态目录）。
+> 视频为 MP4，已含音轨（音频由 MiniMax H3 原生生成并经 `VHS_VideoCombine` 合成）。
+
+---
+
+## 五、注意事项
+
+1. **`mode` 缺省即 `single`**——只想上传 1 张图时无需传 `mode`。
+2. **图片必传**：`images` 是必填字段，不传返回 422。
+3. **`first_last` 传 1 张 / 3 张图、`single` 传 2 张图**都会返回 400。
+4. **`audios` / `videos` 仅在 `universal` 下合法**，其他模式传入会返回 400。
+5. **分辨率**：不传 `width`/`height` 时按第一张图比例自适应；`megapixels` 显式传值时超过 **0.9** 会被钳制到 0.9。
+6. **`length` 为秒**，默认 15，内部由 `ComfyMathExpression` 换算为帧数。
+7. 提交后可轮询 `/tasks/{task_id}`，`percent` 到 100 后转 `completed`，再取 `/result`。
+8. 端口 8888 与 8890 均可访问，任选其一。

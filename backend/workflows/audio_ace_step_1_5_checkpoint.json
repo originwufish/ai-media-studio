@@ -1,0 +1,133 @@
+{
+  "3": {
+    "inputs": {
+      "seed": 31,
+      "steps": 8,
+      "cfg": 1,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1,
+      "model": [
+        "78",
+        0
+      ],
+      "positive": [
+        "94",
+        0
+      ],
+      "negative": [
+        "47",
+        0
+      ],
+      "latent_image": [
+        "98",
+        0
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "K采样器"
+    }
+  },
+  "18": {
+    "inputs": {
+      "samples": [
+        "3",
+        0
+      ],
+      "vae": [
+        "97",
+        2
+      ]
+    },
+    "class_type": "VAEDecodeAudio",
+    "_meta": {
+      "title": "VAE解码（音频）"
+    }
+  },
+  "47": {
+    "inputs": {
+      "conditioning": [
+        "94",
+        0
+      ]
+    },
+    "class_type": "ConditioningZeroOut",
+    "_meta": {
+      "title": "条件零化"
+    }
+  },
+  "78": {
+    "inputs": {
+      "shift": 3,
+      "model": [
+        "97",
+        0
+      ]
+    },
+    "class_type": "ModelSamplingAuraFlow",
+    "_meta": {
+      "title": "采样算法（AuraFlow）"
+    }
+  },
+  "94": {
+    "inputs": {
+      "tags": "一首阳光轻快的尤克里里与木吉他纯音乐，节奏轻快有弹性，带有简单的打击乐和轻柔的低音。整体氛围温暖治愈，像周末午后的悠闲时光。速度适中，结构简单可循环，适合作为产品展示和口播讲解的背景音乐，全程无人声。",
+      "lyrics": "[前奏 - 温暖钢琴与氛围音色]\n嗯…\n喔…\n慢慢来…\n\n[主歌1]\n晨光洒在货架上\n每个细节都在发光\n从我的双手到你身旁\n日夜用心，不曾遗忘\n\n简单的东西意味深长\n轻轻一触，温柔安详\n这不只是你看到的那样\n每一件都藏着真心在里头\n\n[预副歌]\n慢下来，感受这份优雅\n每件产品都有它的家\n看一看，不用匆忙\n每一道线条都有爱的分量\n\n[副歌]\n这是我们为你做的一切\n诚实、真实，经得起检验\n从最初到你手中的瞬间\n品质就在你指尖\n\n我们打磨、塑形、用心关怀\n每个细节都在静静等待\n如果它让你感觉像回家\n那我们的付出就有了回答\n\n[主歌2]\n阳光洒落，影子轻摇\n每一寸质感都有自己的调\n简约的线条，诚实的样貌\n历久弥新，风雨不倒\n\n[桥段]\n停一下，深呼吸\n信任就从这里建立\n不是花招，不是一时的风\n是永不过期的承诺在心中\n\n[副歌]\n这是我们为你做的一切\n诚实、真实，经得起检验\n从最初到你手中的瞬间\n品质就在你指尖\n\n[尾奏 - 钢琴淡出]\n喔…\n给你的…\n只为你…",
+      "seed": 31,
+      "bpm": 190,
+      "duration": 120,
+      "timesignature": "4",
+      "language": "zh",
+      "keyscale": "E minor",
+      "generate_audio_codes": true,
+      "cfg_scale": 2,
+      "temperature": 0.85,
+      "top_p": 0.9,
+      "top_k": 0,
+      "min_p": 0,
+      "clip": [
+        "97",
+        1
+      ]
+    },
+    "class_type": "TextEncodeAceStepAudio1.5",
+    "_meta": {
+      "title": "TextEncodeAceStepAudio1.5"
+    }
+  },
+  "97": {
+    "inputs": {
+      "ckpt_name": "ace_step_1.5_turbo_aio.safetensors"
+    },
+    "class_type": "CheckpointLoaderSimple",
+    "_meta": {
+      "title": "Checkpoint加载器（简易）"
+    }
+  },
+  "98": {
+    "inputs": {
+      "seconds": 120,
+      "batch_size": 1
+    },
+    "class_type": "EmptyAceStep1.5LatentAudio",
+    "_meta": {
+      "title": "Empty Ace Step 1.5 Latent Audio"
+    }
+  },
+  "104": {
+    "inputs": {
+      "filename_prefix": "audio/ComfyUI",
+      "quality": "128k",
+      "audioUI": "/api/view?filename=ComfyUI_00004.mp3&type=output&subfolder=audio&rand=0.16548634149832053",
+      "audio": [
+        "18",
+        0
+      ]
+    },
+    "class_type": "SaveAudioMP3",
+    "_meta": {
+      "title": "保存音频 (MP3)"
+    }
+  }
+}

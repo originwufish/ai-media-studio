@@ -1,0 +1,279 @@
+
+/* ── 语音 ── */
+const voiceLib = { all: [] };
+let ttsMode = { cur: "preset" };
+let curVoice = { key: "", name: "" };
+const aexList = [
+  { name: "预置音色 · 小宝", voice: "bxf", text: "大家好，我是小宝，欢迎使用本机 AI 工坊。" },
+  { name: "预置音色 · 小曹", voice: "cyj", text: "这条语音用预置音色直接生成，点载入可以复现。" },
+  { name: "语音克隆 · 参考音色01", voice: "示例音色01", ref: "示例音色01.wav", text: "这条语音用上传的参考音频克隆音色生成。" },
+  { name: "语音克隆 · 参考音色02", voice: "示例音色02", ref: "示例音色02.wav", text: "上传五到十五秒的干净人声，模型就会照着这个音色念。" },
+];
+async function loadVoices(){
+  const box = $("vp-grid");
+  if (!box) return;
+  try {
+    const d = await api("/api/voices");
+    voiceLib.all = d.voices || [];
+    renderVoiceGrid();
+  } catch(e){
+    box.innerHTML = `<div class="vp-empty">音色库加载失败：${esc(e.message)}</div>`;
+  }
+}
+function renderVoiceGrid(){
+  const box = $("vp-grid");
+  if (!box) return;
+  const q = ($("vp-search").value || "").trim().toLowerCase();
+  const list = voiceLib.all.filter(v => !q || v.name.toLowerCase().includes(q) || v.key.toLowerCase().includes(q));
+  const cnt = $("vp-cnt");
+  if (cnt) cnt.textContent = q ? `${list.length} / ${voiceLib.all.length}` : String(voiceLib.all.length);
+  if (!list.length){ box.innerHTML = `<div class="vp-empty">没有匹配的音色</div>`; return; }
+  box.innerHTML = list.map(v =>
+    `<button class="vp-item${curVoice.key === v.key ? " on" : ""}" data-k="${esc(v.key)}" title="试听">
+       ${esc(v.name)}<small>${esc(v.key)}</small>
+       <span class="vp-play" title="试听"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
+     </button>`
+  ).join("");
+  box.querySelectorAll(".vp-item").forEach(b => b.addEventListener("click", (e) => {
+    const play = e.target.closest(".vp-play");
+    if (play){
+      e.stopPropagation();
+      previewVoice(b.dataset.k, b);
+      return;
+    }
+    pickVoice(b.dataset.k);
+  }));
+}
+let voicePreviewEl = null;
+function previewVoice(key, btn){
+  if (voicePreviewEl){ voicePreviewEl.pause(); voicePreviewEl = null; }
+  const v = voiceLib.all.find(x => x.key === key);
+  if (!v || !v.url) return;
+  const a = new Audio(v.url);
+  voicePreviewEl = a;
+  btn.classList.add("playing");
+  a.onended = () => { btn.classList.remove("playing"); voicePreviewEl = null; };
+  a.onerror = () => { btn.classList.remove("playing"); voicePreviewEl = null; };
+  a.play().catch(() => { btn.classList.remove("playing"); voicePreviewEl = null; });
+}
+function pickVoice(key){
+  const v = voiceLib.all.find(x => x.key === key);
+  if (!v) return;
+  curVoice = { key: v.key, name: v.name };
+  const cur = $("vp-cur");
+  if (cur) cur.textContent = v.name;
+  renderVoiceGrid();
+}
+(function(){
+  const toggle = $("vp-toggle");
+  if (!toggle) return;
+  toggle.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const b = $("vp-body");
+    b.hidden = !b.hidden;
+    if (!b.hidden){ loadVoices(); const s = $("vp-search"); if (s) s.focus(); }
+  });
+  document.addEventListener("click", (e) => {
+    const b = $("vp-body");
+    if (!b.hidden && !b.contains(e.target) && !e.target.closest("#vp-toggle")) b.hidden = true;
+  });
+  const search = $("vp-search");
+  if (search){
+    search.addEventListener("input", renderVoiceGrid);
+    search.addEventListener("keydown", (e) => { if (e.key === "Escape") $("vp-body").hidden = true; });
+  }
+})();
+let ttsRefFile = null;
+(function(){
+  const ref = $("tts-ref");
+  if (ref) ref.addEventListener("change", () => { ttsRefFile = ref.files[0] || null; });
+})();
+document.querySelectorAll("#tts-modes [data-tmode]").forEach(b => {
+  b.addEventListener("click", () => {
+    ttsMode.cur = b.dataset.tmode;
+    document.querySelectorAll("#tts-modes [data-tmode]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    const vt = $("vp-toggle");
+    if (vt) vt.hidden = ttsMode.cur !== "preset";
+    const cc = $("tts-clone-chip");
+    if (cc) cc.hidden = ttsMode.cur !== "clone";
+  });
+});
+$("tts-go").addEventListener("click", async () => {
+  const text = $("tts-text").value.trim();
+  if (!text) return toast("请输入要合成的文字", false);
+  const fd = new FormData();
+  fd.append("text", text);
+  fd.append("speed", $("tts-speed").value || "1.0");
+  fd.append("volume", $("tts-vol").value || "1.0");
+  fd.append("emotion", $("tts-emo").value || "");
+  if (ttsMode.cur === "clone"){
+    if (!ttsRefFile) return toast("请先上传一段 5~15 秒的参考人声", false);
+    fd.append("prompt_audio", ttsRefFile);
+  } else {
+    if (!curVoice.key) return toast("请先从音色库里选一个音色", false);
+    fd.append("voice_key", curVoice.key);
+  }
+  const btn = $("tts-go");
+  setBusy(btn, true);
+  stream("tts-history-body","audio").busy("语音 · " + (ttsMode.cur === "preset" ? curVoice.name : "语音克隆"));
+  lastSubmit.audio = text;
+  lastSubmit.audioVoice = ttsMode.cur === "preset" ? curVoice.name : "语音克隆";
+  try {
+    await api("/api/tts", { method: "POST", body: fd });
+  } catch(e){ stageFailed("audio", e.message); toast(e.message, false); }
+  setBusy(btn, false);
+});
+
+/* ── 音频示例 ── */
+function renderAudioExamples(){
+  const grid = $("aex-grid");
+  if (!grid) return;
+  const cnt = $("aex-cnt");
+  if (cnt) cnt.textContent = aexList.length;
+  grid.innerHTML = aexList.map((x, i) => `
+    <div class="aex-card" data-i="${i}">
+      <span class="aex-badge" title="${x.ref ? "克隆" : "预置"}">${x.ref ? "克隆" : "预置"}</span>
+      <div class="bd">
+        <div class="tt">${esc(x.name)}</div>
+        <div class="tx">${esc(x.text)}</div>
+      </div>
+      <button class="use2" data-use="${i}">载入</button>
+    </div>`).join("");
+  grid.querySelectorAll(".use2").forEach(b => b.addEventListener("click", () => {
+    const x = aexList[+b.dataset.use];
+    document.querySelector('.tabs [data-view="tts"]').click();
+    const ta = $("tts-text");
+    ta.value = x.text; ta.focus();
+    if (x.voice){
+      if (x.ref){
+        document.querySelector('#tts-modes [data-tmode="clone"]').click();
+        toast("已载入文字，参考音频请重新选择");
+      } else {
+        document.querySelector('#tts-modes [data-tmode="preset"]').click();
+        const v = voiceLib.all.find(v => v.key === x.voice);
+        if (v) pickVoice(v.key);
+        else toast("音色库未加载完成，请重新选择音色", false);
+      }
+    }
+    if (!x.ref) toast("已载入文字和音色，按发送即可复现");
+  }));
+}
+renderAudioExamples();
+
+/* ── 设置 ── */
+let settingsCache = null;
+async function loadSettings(){
+  try {
+    const d = await api("/api/config");
+    settingsCache = d;
+    $("cfg-ch").value = d.comfyui_host || "";
+    $("cfg-cp").value = d.comfyui_port || "";
+    $("cfg-th").value = d.tts_host || "";
+    $("cfg-tp").value = d.tts_port || "";
+    renderNodeMaps(d.workflows || {});
+  } catch(e){
+    renderNodeMaps({});
+  }
+}
+function renderNodeMaps(wf){
+  const box = $("node-maps");
+  if (!box) return;
+  const rows = [];
+  for (const [key, w] of Object.entries(wf)){
+    if (!w || !w.nodes) continue;
+    for (const [param, node] of Object.entries(w.nodes)){
+      rows.push({ wf: key, label: w.label || key, param, node: String(node) });
+    }
+  }
+  if (!rows.length){ box.innerHTML = `<div class="hint">暂无节点映射（后端配置里未设置）</div>`; return; }
+  box.innerHTML = rows.map((r, i) => `
+    <div class="nm-row" data-i="${i}">
+      <span class="nm-wf" title="${esc(r.label)}">${esc(r.wf)}.${esc(r.param)}</span>
+      <input type="text" class="nm-v" value="${esc(r.node)}" aria-label="${esc(r.param)} 节点映射"/>
+    </div>`).join("");
+  box._rows = rows;
+}
+$("cfg-save").addEventListener("click", async () => {
+  const body = {
+    comfyui_host: $("cfg-ch").value.trim(),
+    comfyui_port: parseInt($("cfg-cp").value, 10),
+    tts_host: $("cfg-th").value.trim(),
+    tts_port: parseInt($("cfg-tp").value, 10),
+  };
+  try {
+    const d = await api("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    settingsCache = d;
+    toast("地址已保存，立即生效");
+    checkHealth();
+  } catch(e){ toast(e.message, false); }
+});
+$("cfg-test").addEventListener("click", async () => {
+  toast("测试连接中…");
+  try {
+    const d = await api("/api/health");
+    toast(`ComfyUI：${d.comfyui}　IndexTTS：${d.tts}`, d.comfyui === "ok" && d.tts === "ok");
+  } catch(e){ toast(e.message, false); }
+});
+$("nodes-save").addEventListener("click", async () => {
+  const box = $("node-maps");
+  const byWf = {};
+  box.querySelectorAll(".nm-row").forEach(row => {
+    const r = box._rows[+row.dataset.i];
+    if (!r) return;
+    const v = row.querySelector(".nm-v").value.trim() || r.node;
+    (byWf[r.wf] = byWf[r.wf] || {})[r.param] = v;
+  });
+  for (const [wf, nodes] of Object.entries(byWf)){
+    try {
+      await api("/api/config/workflows/" + encodeURIComponent(wf), {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nodes }),
+      });
+    } catch(e){ toast(`${wf}：${e.message}`, false); return; }
+  }
+  toast("节点映射已保存");
+  loadSettings();
+});
+async function loadWfList(){
+  const tbody = $("wf-tbody");
+  if (!tbody) return;
+  try {
+    const d = await api("/api/workflows");
+    const list = d.workflows || d || [];
+    if (!list.length){ tbody.innerHTML = `<tr><td colspan="3" style="color:var(--ink-3)">后端未连接，列表为空（服务启动后自动填充）</td></tr>`; return; }
+    tbody.innerHTML = list.map(w => {
+      const name = typeof w === "string" ? w : w.name;
+      const size = (typeof w === "object" && w.size) ? Math.round(w.size / 1024) + " KB" : "";
+      return `<tr>
+        <td style="font-family:var(--mono);font-size:12px">${esc(name)}</td>
+        <td style="color:var(--ink-3);font-size:12px">${esc(size)}</td>
+        <td><button class="btn btn-sm btn-ghost wf-fetch" data-f="${esc(name)}">下载</button></td>
+      </tr>`;
+    }).join("");
+    tbody.querySelectorAll(".wf-fetch").forEach(b => b.addEventListener("click", async () => {
+      try {
+        const r = await fetch("/api/workflows/" + encodeURIComponent(b.dataset.f));
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(await r.blob());
+        a.download = b.dataset.f; a.click();
+      } catch(e){ toast(e.message, false); }
+    }));
+  } catch(e){
+    tbody.innerHTML = `<tr><td colspan="3" style="color:var(--ink-3)">加载失败：${esc(e.message)}</td></tr>`;
+  }
+}
+$("wf-up").addEventListener("click", () => $("wf-file").click());
+$("wf-file").addEventListener("change", async () => {
+  const f = $("wf-file").files[0];
+  if (!f) return;
+  const fd = new FormData();
+  fd.append("file", f);
+  try {
+    await api("/api/workflows/upload", { method: "POST", body: fd });
+    toast(`已上传 ${f.name}`);
+    loadWfList();
+  } catch(e){ toast(e.message, false); } finally {
+    $("wf-file").value = "";
+  }
+});
+loadVoices();

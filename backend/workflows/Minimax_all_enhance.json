@@ -1,0 +1,611 @@
+{
+  "4": {
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "type": "minimax",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "加载CLIP"
+    }
+  },
+  "5": {
+    "inputs": {
+      "vae_name": "minimax_h3_video_vae_int8_convrot.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "加载VAE"
+    }
+  },
+  "6": {
+    "inputs": {
+      "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "加载VAE"
+    }
+  },
+  "83": {
+    "inputs": {
+      "text": "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.\n\nintegrated_multimodal_description: [Shot 1] Live-action, cinematic, the young woman shown in <Picture 1> remains seated at the dark wooden tea table, preserving her sheer black cross-collar robe over a pale inner garment, her low black bun with loose strands, her ornate gold necklace set with gems and a teardrop pearl pendant, her pearl-drop earrings, the wooden tea spoon filled with dried green tea leaves in her right hand, the three brown Yixing clay teapots, the two clay tasting cups already filled with amber tea, the small bowl of loose tea leaves, the hexagonal dark tray, the deep-blue tea mat, the lattice wooden window on the left casting soft side light, and the dim tea-room interior with blurred floral branches in the background. A medium shot frames her from head to the tea table as the camera pushes in with small amplitude at slow speed. She tilts the wooden tea spoon over the open central teapot and gently taps the handle, releasing the dried tea leaves into the pot in a soft green cascade. Her left hand remains resting on the handle of the right-side teapot, and a few stray hairs drift across her cheek. [Shot 2] At 00:02.000, the camera cuts to a close-up of the central Yixing teapot. A stream of clear boiling water pours from an unseen vessel into the pot, sending up a thick plume of white steam that curls upward and catches the window light. The dried leaves tumble and unfurl in the hot water, and the liquid inside begins to turn a warm amber-green. Small bubbles rise along the inner wall of the clay pot, and droplets of condensation form on the rim. [Shot 3] At 00:04.000, the camera cuts to a medium close-up of her hands as she lifts the central teapot and pours the brewed tea into one of the empty clay tasting cups. A smooth arc of amber tea streams from the spout into the small cup, its surface rippling and reflecting the warm light. Her fingers wrap delicately around the clay handle, and the sheer black sleeve drapes over her wrist. She fills the cup to nearly full, then tilts the pot upright with a precise flick of the wrist, the last drop clinging to the spout before falling. [Shot 4] At 00:06.000, the camera cuts to a medium shot of her upper body and face. She lifts the filled tasting cup with both hands, bringing it slowly toward her lips. Her eyes close as she pauses to inhale the rising tea aroma, then takes a small, quiet sip. She holds the cup near her chest for a moment with a serene expression, then lowers it back onto the deep-blue tea mat. The steam from the cup drifts upward past her face, and the soft window light wraps around her profile as a faint smile touches her lips.\n\noverall_soundscape: The tea room is quiet except for the soft rustle of sheer black silk sleeves. Dried leaves patter into the clay pot, followed by the low gurgle of boiling water pouring in and the hiss of steam rising. Liquid tea pours in a smooth arc into the small clay cup with a gentle splashing sound, and the cup settles softly against the wooden table when placed down.\n\nnon_diegetic_music: A solo guqin plays a slow, contemplative Chinese melody with sparse notes and long sustain, joined softly by a bamboo xiao flute that weaves gentle counter-melodies. The music remains restrained and meditative throughout, swelling slightly during the pour and fading to a single lingering guqin harmonic as she sets the cup down."
+    },
+    "class_type": "Text",
+    "_meta": {
+      "title": "𝙆 文本"
+    }
+  },
+  "84": {
+    "inputs": {
+      "value": 8
+    },
+    "class_type": "PrimitiveFloat",
+    "_meta": {
+      "title": "视频时长（秒）"
+    }
+  },
+  "92": {
+    "inputs": {
+      "expression": "max(5, round(a * 24)) + (5 - (max(5, round(a * 24)) % 17)) % 17",
+      "values.a": [
+        "84",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "数学表达式"
+    }
+  },
+  "97": {
+    "inputs": {
+      "image": "18d34a742d960eccc467f6537036a100.jpg"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "加载图像"
+    }
+  },
+  "99": {
+    "inputs": {
+      "aspect_ratio": "original",
+      "proportional_width": 1,
+      "proportional_height": 1,
+      "fit": "crop",
+      "method": "lanczos",
+      "round_to_multiple": "32",
+      "scale_to_side": "total_pixel(kilo pixel)",
+      "scale_to_length": 1536,
+      "background_color": "#000000",
+      "image": [
+        "97",
+        0
+      ]
+    },
+    "class_type": "LayerUtility: ImageScaleByAspectRatio V2",
+    "_meta": {
+      "title": "图层工具：按宽高比缩放 V2"
+    }
+  },
+  "100": {
+    "inputs": {
+      "images": [
+        "99",
+        0
+      ]
+    },
+    "class_type": "PreviewImage",
+    "_meta": {
+      "title": "预览图像"
+    }
+  },
+  "101": {
+    "inputs": {
+      "image": "70e5f3de912334c0899e777a6c90acd0.jpg"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "加载图像"
+    }
+  },
+  "102": {
+    "inputs": {
+      "aspect_ratio": "original",
+      "proportional_width": 1,
+      "proportional_height": 1,
+      "fit": "crop",
+      "method": "lanczos",
+      "round_to_multiple": "32",
+      "scale_to_side": "total_pixel(kilo pixel)",
+      "scale_to_length": 1536,
+      "background_color": "#000000",
+      "image": [
+        "101",
+        0
+      ]
+    },
+    "class_type": "LayerUtility: ImageScaleByAspectRatio V2",
+    "_meta": {
+      "title": "图层工具：按宽高比缩放 V2"
+    }
+  },
+  "103": {
+    "inputs": {
+      "images": [
+        "102",
+        0
+      ]
+    },
+    "class_type": "PreviewImage",
+    "_meta": {
+      "title": "预览图像"
+    }
+  },
+  "105": {
+    "inputs": {
+      "aspect_ratio": "16:9 (Widescreen)",
+      "megapixels": 1.5,
+      "multiple": 32
+    },
+    "class_type": "ResolutionSelector",
+    "_meta": {
+      "title": "分辨率选择器"
+    }
+  },
+  "108": {
+    "inputs": {
+      "prompt": [
+        "83",
+        0
+      ],
+      "width": [
+        "433",
+        1
+      ],
+      "height": [
+        "434",
+        1
+      ],
+      "length": [
+        "92",
+        1
+      ],
+      "ref_image_size": "max",
+      "clip": [
+        "4",
+        0
+      ],
+      "vae": [
+        "5",
+        0
+      ],
+      "audio_vae": [
+        "6",
+        0
+      ],
+      "ref_images.ref_image_0": [
+        "99",
+        0
+      ],
+      "ref_images.ref_image_1": [
+        "102",
+        0
+      ],
+      "ref_images.ref_image_2": [
+        "129",
+        0
+      ],
+      "ref_images.ref_image_3": [
+        "168",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3ReferenceToVideo",
+    "_meta": {
+      "title": "MiniMax H3 参考转视频"
+    }
+  },
+  "129": {
+    "inputs": {
+      "aspect_ratio": "original",
+      "proportional_width": 1,
+      "proportional_height": 1,
+      "fit": "crop",
+      "method": "lanczos",
+      "round_to_multiple": "32",
+      "scale_to_side": "total_pixel(kilo pixel)",
+      "scale_to_length": 1536,
+      "background_color": "#000000",
+      "image": [
+        "132",
+        0
+      ]
+    },
+    "class_type": "LayerUtility: ImageScaleByAspectRatio V2",
+    "_meta": {
+      "title": "图层工具：按宽高比缩放 V2"
+    }
+  },
+  "130": {
+    "inputs": {
+      "images": [
+        "129",
+        0
+      ]
+    },
+    "class_type": "PreviewImage",
+    "_meta": {
+      "title": "预览图像"
+    }
+  },
+  "132": {
+    "inputs": {
+      "image": "c580ae02cc24f451dac429bf1b8608e9.jpg"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "加载图像"
+    }
+  },
+  "168": {
+    "inputs": {
+      "aspect_ratio": "original",
+      "proportional_width": 1,
+      "proportional_height": 1,
+      "fit": "crop",
+      "method": "lanczos",
+      "round_to_multiple": "32",
+      "scale_to_side": "total_pixel(kilo pixel)",
+      "scale_to_length": 1536,
+      "background_color": "#000000",
+      "image": [
+        "170",
+        0
+      ]
+    },
+    "class_type": "LayerUtility: ImageScaleByAspectRatio V2",
+    "_meta": {
+      "title": "图层工具：按宽高比缩放 V2"
+    }
+  },
+  "169": {
+    "inputs": {
+      "images": [
+        "168",
+        0
+      ]
+    },
+    "class_type": "PreviewImage",
+    "_meta": {
+      "title": "预览图像"
+    }
+  },
+  "170": {
+    "inputs": {
+      "image": "d580445bba659782aaa503ed6cde4e15.jpg"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "加载图像"
+    }
+  },
+  "248": {
+    "inputs": {
+      "scheduler": "beta",
+      "steps": 12,
+      "denoise": 1,
+      "model": [
+        "410",
+        0
+      ]
+    },
+    "class_type": "BasicScheduler",
+    "_meta": {
+      "title": "基本调度器"
+    }
+  },
+  "249": {
+    "inputs": {
+      "sampler_name": "euler"
+    },
+    "class_type": "KSamplerSelect",
+    "_meta": {
+      "title": "K采样器选择"
+    }
+  },
+  "288": {
+    "inputs": {},
+    "class_type": "VAEEncodeAudio",
+    "_meta": {
+      "title": "VAE编码（音频）"
+    }
+  },
+  "364": {
+    "inputs": {
+      "samples": [
+        "418",
+        0
+      ],
+      "vae": [
+        "6",
+        0
+      ]
+    },
+    "class_type": "VAEDecodeAudio",
+    "_meta": {
+      "title": "VAE解码（音频）"
+    }
+  },
+  "365": {
+    "inputs": {
+      "samples": [
+        "418",
+        0
+      ],
+      "vae": [
+        "5",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE解码"
+    }
+  },
+  "387": {
+    "inputs": {
+      "frame_rate": 24,
+      "loop_count": 0,
+      "filename_prefix": "H3_Ref2VA",
+      "format": "video/h264-mp4",
+      "pix_fmt": "yuv420p",
+      "crf": 19,
+      "save_metadata": true,
+      "trim_to_audio": false,
+      "pingpong": false,
+      "save_output": true,
+      "images": [
+        "365",
+        0
+      ],
+      "audio": [
+        "364",
+        0
+      ]
+    },
+    "class_type": "VHS_VideoCombine",
+    "_meta": {
+      "title": "Video Combine 🎥🅥🅗🅢"
+    }
+  },
+  "398": {
+    "inputs": {
+      "unet_name": "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "UNet加载器"
+    }
+  },
+  "399": {
+    "inputs": {
+      "lora_name": "minimax_h3_dmad_full_dareties_v4_step600_comfy_fro.safetensors",
+      "strength_model": 0.8,
+      "model": [
+        "398",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "LoRA加载器（仅模型）"
+    }
+  },
+  "406": {
+    "inputs": {
+      "attention": "comfy kitchen attention",
+      "model": [
+        "436",
+        0
+      ]
+    },
+    "class_type": "ModelAttentionBackend",
+    "_meta": {
+      "title": "模型注意力后端"
+    }
+  },
+  "407": {
+    "inputs": {
+      "selection": "sol-attn",
+      "selection.tau": 1.3,
+      "start_percent": 0.2,
+      "end_percent": 1,
+      "dense_blocks": "",
+      "min_tokens": 12288,
+      "extra_tokens": 256,
+      "sink_conditioning": "exact_kv_and_rows",
+      "verbose": true,
+      "model": [
+        "406",
+        0
+      ]
+    },
+    "class_type": "BlockSparseAttention",
+    "_meta": {
+      "title": "模型稀疏注意力"
+    }
+  },
+  "408": {
+    "inputs": {
+      "shift_video": 12,
+      "shift_audio": 3,
+      "model": [
+        "407",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3SigmaShift",
+    "_meta": {
+      "title": "MiniMax H3 Sigma Shift"
+    }
+  },
+  "409": {
+    "inputs": {
+      "chunks": 6,
+      "seq_threshold": 4096,
+      "model": [
+        "408",
+        0
+      ]
+    },
+    "class_type": "MiniMaxChunkFeedForward",
+    "_meta": {
+      "title": "分块前馈（固定 chunks=6）"
+    }
+  },
+  "410": {
+    "inputs": {
+      "max_resolution": 1024,
+      "jpeg_quality": 80,
+      "suppress_default_preview": true,
+      "preview_frames": 1024,
+      "preview_fps": 24,
+      "tiny_vae": "taeh3_full.safetensors",
+      "model": [
+        "409",
+        0
+      ]
+    },
+    "class_type": "ModelPreviewOverrideKJ",
+    "_meta": {
+      "title": "Model Preview Override"
+    }
+  },
+  "417": {
+    "inputs": {
+      "conditioning": [
+        "108",
+        0
+      ]
+    },
+    "class_type": "ConditioningZeroOut",
+    "_meta": {
+      "title": "条件零化"
+    }
+  },
+  "418": {
+    "inputs": {
+      "seed": 189087524113233,
+      "cfg": 1,
+      "transition_step": 6,
+      "lowres_scale": 0.6,
+      "rho": 0,
+      "w_min": 0.5,
+      "w_max": 1,
+      "upscaler_model": "h3_upscaler_lms_v0.1.safetensors",
+      "highres_tiling": false,
+      "upscaler_unload": true,
+      "model": [
+        "410",
+        0
+      ],
+      "positive": [
+        "108",
+        0
+      ],
+      "negative": [
+        "417",
+        0
+      ],
+      "vae": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "108",
+        1
+      ],
+      "sampler": [
+        "249",
+        0
+      ],
+      "sigmas": [
+        "248",
+        0
+      ]
+    },
+    "class_type": "SelfLiftH3Sampler",
+    "_meta": {
+      "title": "SelfLift Progressive Sampler (MiniMax H3)"
+    }
+  },
+  "431": {
+    "inputs": {
+      "value": 1580
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "宽（0=自动，按 megapixels）"
+    }
+  },
+  "432": {
+    "inputs": {
+      "value": 890
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "高（0=自动，按 megapixels）"
+    }
+  },
+  "433": {
+    "inputs": {
+      "expression": "round(max(b, a * int(b <= 0)) / 32) * 32",
+      "values.a": [
+        "105",
+        0
+      ],
+      "values.b": [
+        "431",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "宽 W（32 对齐）"
+    }
+  },
+  "434": {
+    "inputs": {
+      "expression": "round(max(b, a * int(b <= 0)) / 32) * 32",
+      "values.a": [
+        "105",
+        1
+      ],
+      "values.b": [
+        "432",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "高 H（32 对齐）"
+    }
+  },
+  "436": {
+    "inputs": {
+      "lora_name": "MysticXXX_MMH3-V1.safetensors",
+      "strength_model": 0.35,
+      "model": [
+        "399",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "LoRA加载器（仅模型）"
+    }
+  }
+}

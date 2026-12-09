@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>布局草图 — 视频页</title>
+<style>
+:root{
+  --bg:#101013; --card:#18181d; --card-2:#1f1f26;
+  --line:rgba(255,255,255,.08); --line-2:rgba(255,255,255,.14);
+  --ink:#ececf0; --ink-2:#9d9da8; --ink-3:#5e5e6a;
+  --orange:#e8573a;
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.6 var(--font);padding:0 0 60px}
+.wrap{max-width:1680px;margin:0 auto;padding:0 32px}
+
+/* 顶部标注 */
+.note{font:11px/1.5 monospace;color:var(--orange);background:rgba(232,87,58,.08);
+  border:1px dashed var(--orange);border-radius:6px;padding:8px 12px;margin:16px 0}
+
+/* topbar 示意 */
+.topbar{margin:18px 0 0;display:flex;align-items:center;gap:14px;
+  background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 18px}
+.topbar .brand{font-weight:700}
+.topbar .tabs{color:var(--ink-2);font-size:13px}
+.topbar .tabs b{color:var(--ink)}
+.topbar .srv{margin-left:auto;font:10.5px monospace;color:var(--ink-3)}
+
+/* 紧凑 hero */
+.hero-mark{display:inline-block;font:10.5px monospace;letter-spacing:.14em;color:var(--ink-2);
+  border:1px solid var(--line-2);border-radius:6px;padding:7px 14px;margin:28px 0 16px;background:var(--card)}
+.hero h1{font-size:30px;font-weight:700;letter-spacing:-.025em;line-height:1.12}
+.hero p{margin-top:8px;color:var(--ink-2);font-size:13.5px;max-width:52ch}
+
+/* subtabs */
+.subtabs{display:inline-flex;gap:2px;background:var(--card);border:1px solid var(--line);
+  border-radius:8px;padding:3px;margin:20px 0 16px}
+.subtabs button{border:0;background:none;color:var(--ink-2);font:13px var(--font);
+  padding:8px 16px;border-radius:5px;cursor:default}
+.subtabs button.on{color:var(--ink);background:var(--card-2);font-weight:600}
+
+/* composer 全宽 */
+.composer{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px}
+.composer textarea{width:100%;background:var(--card-2);border:1px solid var(--line);border-radius:8px;
+  color:var(--ink);font:15px/1.6 var(--font);min-height:110px;padding:12px 14px;resize:none}
+.composer-bar{display:flex;align-items:center;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line);flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:7px;font:12px var(--font);color:var(--ink-2);
+  background:var(--card-2);border-radius:6px;padding:8px 14px}
+.chip-num{display:inline-flex;align-items:center;gap:6px;font:12px monospace;color:var(--ink-2);
+  background:var(--card-2);border-radius:6px;padding:8px 12px}
+.chip-num i{font-style:normal;color:var(--ink);border:1px solid var(--line-2);border-radius:4px;padding:3px 10px}
+.send-btn{width:42px;height:42px;border-radius:50%;background:var(--orange);border:0;margin-left:auto;
+  display:grid;place-items:center;color:#fff;font-size:16px}
+.opt-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}
+.opt-row .lbl{font:11px var(--font);font-weight:600;color:var(--ink-3);letter-spacing:.06em}
+.seg{display:inline-flex;gap:3px;background:var(--card-2);border-radius:8px;padding:3px}
+.seg span{font:12px var(--font);color:var(--ink-2);padding:6px 12px;border-radius:6px}
+.seg span.on{background:rgba(232,87,58,.12);color:var(--ink);font-weight:600}
+
+/* 历史列表：单列大卡 */
+.hist-h{display:flex;align-items:baseline;gap:12px;margin:32px 0 16px}
+.hist-h h3{font-size:16px;font-weight:700}
+.hist-h .cnt{font:11px monospace;color:var(--ink-3)}
+.hist-list{display:flex;flex-direction:column;gap:16px}
+.rcard{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.rcard .rm{display:grid;grid-template-columns:1fr 360px;gap:0}
+.rcard .rv{aspect-ratio:16/9;background:#0c0c0f;display:grid;place-items:center;position:relative}
+.rcard .rv .ph{width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.9);
+  display:grid;place-items:center;color:#111;font-size:18px}
+.rcard .rmeta{padding:18px 20px;display:flex;flex-direction:column;gap:10px}
+.rcard .rmeta .t{font-size:14px;font-weight:600}
+.rcard .rmeta .row{display:flex;gap:8px;flex-wrap:wrap}
+.rcard .rmeta .k{font:11px var(--font);color:var(--ink-3)}
+.rcard .rmeta .k b{color:var(--ink-2);font-weight:500}
+.rcard .rmeta .tags{display:flex;gap:6px;flex-wrap:wrap}
+.rcard .rmeta .tg{font:10px monospace;color:var(--ink-2);background:var(--card-2);
+  border-radius:4px;padding:4px 8px}
+.rcard .racts{display:flex;gap:10px;padding:12px 20px;border-top:1px solid var(--line)}
+.rcard .racts button{flex:1;border:1px solid var(--line-2);background:none;color:var(--ink-2);
+  font:12.5px var(--font);font-weight:500;padding:9px 0;border-radius:8px;cursor:default;
+  display:flex;align-items:center;justify-content:center;gap:7px}
+.rcard .racts button.danger{color:var(--ink-3)}
+
+.empty{border:1.5px dashed var(--line);border-radius:12px;padding:48px 20px;
+  text-align:center;color:var(--ink-3);font-size:13px}
+.empty b{display:block;color:var(--ink-2);font-size:14px;margin-bottom:4px}
+
+@media(max-width:900px){.rcard .rm{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topbar">
+    <span class="brand">● AI Media Studio</span>
+    <span class="tabs">图片&ensp;视频<b>&ensp;语音</b>&ensp;设置</span>
+    <span class="srv">● ComfyUI&ensp;● IndexTTS</span>
+  </div>
+
+  <div class="note">① 顶部 hero 压缩：只留一行标题 + 一句描述，不占大块空间</div>
+  <div class="hero">
+    <span class="hero-mark">MINIMAX H3&ensp;文生 / 图生视频 · 4–30 秒</span>
+    <h1>一句提示词，短视频在本机出片。</h1>
+    <p>文生视频、单图驱动、首尾帧插值、全能参考四种模式。8 秒片段约 5–15 分钟。</p>
+  </div>
+
+  <div class="note">② composer 全宽（不再分左右两栏）：模式 tab + 输入框 + 参数行，一屏内完成所有设置</div>
+  <div class="subtabs">
+    <button class="on">文生视频</button>
+    <button>单图生视频</button>
+    <button>首尾帧生视频</button>
+    <button>全能参考</button>
+  </div>
+  <div class="composer">
+    <textarea placeholder="描述镜头内容、运镜、光线、声音设计…"></textarea>
+    <div class="composer-bar">
+      <span class="chip">▸ MiniMax H3</span>
+      <span class="chip-num">DUR <i>8</i> s</span>
+      <div class="opt-row" style="margin-top:0;flex:1;justify-content:flex-end">
+        <span class="lbl">比例</span>
+        <span class="seg"><span class="on">自动</span><span>1:1</span><span>9:16</span><span>16:9</span></span>
+        <span class="lbl">分辨率</span>
+        <span class="seg"><span class="on">1K</span><span>1.5K</span></span>
+      </div>
+      <button class="send-btn">➤</button>
+    </div>
+  </div>
+
+  <div class="note">③ 历史记录：全宽单列大卡（参考你给的"历史记录"截图）——视频在左占主位，右侧是元信息，底部一行操作按钮（再次生成 / 下载 / 删除 / 填入输入框）。生成完成时新卡片插到最上面，同时视频可点开播放</div>
+  <div class="hist-h"><h3>历史记录</h3><span class="cnt">· 2</span></div>
+  <div class="hist-list">
+
+    <div class="rcard">
+      <div class="rm">
+        <div class="rv"><div class="ph">▶</div></div>
+        <div class="rmeta">
+          <div class="t">Void_video_inpainting 视频…</div>
+          <div class="row"><span class="k">时间 <b>2026-12-01 16:31:45</b></span></div>
+          <div class="row"><span class="k">模式 <b>Standard</b>&ensp;耗时 <b>15.5s</b></span></div>
+          <div class="tags"><span class="tg">16:9</span><span class="tg">1K</span><span class="tg">8s</span><span class="tg">文生视频</span></div>
+          <div class="row" style="color:var(--ink-3);font-size:12px">描述镜头内容、运镜、光线、声音设计…</div>
+        </div>
+      </div>
+      <div class="racts">
+        <button>⟳ 再次生成</button>
+        <button>⬇ 下载</button>
+        <button>✎ 填入输入框</button>
+        <button class="danger">🗑 删除</button>
+      </div>
+    </div>
+
+    <div class="rcard">
+      <div class="rm">
+        <div class="rv"><div class="ph">▶</div></div>
+        <div class="rmeta">
+          <div class="t">一只白色小猫在草地上奔跑</div>
+          <div class="row"><span class="k">时间 <b>2026-12-04 16:35:00</b></span></div>
+          <div class="row"><span class="k">模式 <b>Standard</b>&ensp;耗时 <b>2m18s</b></span></div>
+          <div class="tags"><span class="tg">9:16</span><span class="tg">1.5K</span><span class="tg">6s</span><span class="tg">单图生视频</span></div>
+          <div class="row" style="color:var(--ink-3);font-size:12px">一只白色小猫在草地上奔跑，阳光明媚</div>
+        </div>
+      </div>
+      <div class="racts">
+        <button>⟳ 再次生成</button>
+        <button>⬇ 下载</button>
+        <button>✎ 填入输入框</button>
+        <button class="danger">🗑 删除</button>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="note">④ 示例库保留在历史下方（全宽），不变</div>
+  <div class="hist-h"><h3>示例提示词</h3><span class="cnt">· 11</span></div>
+  <div class="empty"><b>（示例卡片网格，维持现状）</b>文生 3 / 单图 3 / 首尾帧 4 / 全能参考 1</div>
+
+</div>
+</body>
+</html>

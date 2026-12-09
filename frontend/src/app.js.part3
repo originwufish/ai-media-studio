@@ -1,0 +1,174 @@
+
+/* ── 健康检查 ── */
+async function checkHealth(){
+  try {
+    const d = await api("/api/health");
+    srv("comfy", d.comfyui === "ok");
+    srv("tts", d.tts === "ok");
+  } catch { srv("comfy", false); srv("tts", false); }
+}
+function srv(n, ok){ $("srv-" + n).className = "srv " + (ok ? "ok" : "err"); }
+checkHealth();
+setInterval(checkHealth, 30000);
+
+/* ── ComfyUI 进度：纯事件驱动（无时间兜底，便于验证 progress_state 准确性）── */
+let comfyWs = null, comfyWsRetry = 0;
+
+function setProg(pct, label){
+  pct = Math.max(0, Math.min(100, Math.round(pct)));
+  document.querySelectorAll(".tcard.now .tprog .bar i").forEach(el => el.style.width = pct + "%");
+  document.querySelectorAll(".tcard.now .tprog .pct").forEach(el => el.textContent = pct + "%");
+  if (label) document.querySelectorAll(".tcard.now .tprog .eta").forEach(el => el.textContent = label);
+}
+function stopProg(){ /* 无定时器，占位 */ }
+
+/* 单次生成内的进度状态：用来区分"采样前/采样中/收尾"三个阶段，
+   避免 workflow 前几个节点一 executed 就把进度条顶到 99% */
+let runProg = { started: false, sampling: 0 };
+
+function connectComfyWs(){
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const wsUrl = `${proto}://${location.host}/ws/progress`;
+  comfyWs = new WebSocket(wsUrl);
+  comfyWs.onmessage = (e) => {
+    try {
+      const d = JSON.parse(e.data);
+      const t = d.type, data = d.data || {};
+      if (t === "progress"){
+        const val = data.value, max = data.max || 1;
+        runProg.started = true;
+        runProg.sampling = Math.min(100, val / max * 100);
+        setProg(runProg.sampling, `采样 ${val}/${max}`);
+      } else if (t === "progress_state"){
+        const nodes = data.nodes || {};
+        for (const nid in nodes){
+          const ns = nodes[nid];
+          const v = ns.value || 0, m = ns.max || 1;
+          if (m > 1){
+            runProg.started = true;
+            runProg.sampling = Math.min(100, v / m * 100);
+            setProg(runProg.sampling, `采样 ${v}/${m}`);
+          }
+        }
+      } else if (t === "executed"){
+        if (runProg.started && runProg.sampling >= 99){
+          setProg(99, "后处理中…");
+        } else if (!runProg.started){
+          setProg(0, "加载模型…");
+        }
+      } else if (t === "execution_success"){
+        setProg(100, "完成");
+        runProg = { started: false, sampling: 0 };
+      } else if (t === "execution_start"){
+        runProg = { started: false, sampling: 0 };
+        setProg(0, "排队/加载中…");
+      } else if (t === "executing" && data.node === null){
+        setProg(100, "完成");
+      } else if (t === "exec_error"){
+        setProg(0, "出错");
+      } else if (t === "result"){
+        onResult(data);
+      }
+    } catch {}
+  };
+  comfyWs.onopen = () => { comfyWsRetry = 0; };
+  comfyWs.onclose = () => {
+    comfyWsRetry++;
+    setTimeout(connectComfyWs, Math.min(30000, 1000 * comfyWsRetry));
+  };
+}
+connectComfyWs();
+
+/* ── 本次任务卡：任务列表顶部那张，生成中 / 完成 / 失败 都落在这里 ── */
+let aTimer = null;
+function astageStop(){ if (aTimer){ clearInterval(aTimer); aTimer = null; } }
+
+function nowTaskCard(kind, label, opts){
+  opts = opts || {};
+  const gridId = kind === "video" ? "v-history-body" : kind === "audio" ? "tts-history-body" : "history-body";
+  const grid = $(gridId);
+  grid.querySelector(".tcard.now")?.remove();
+  grid.querySelector(".empty")?.remove();
+  const dur = opts.duration ? ` · ${opts.duration}s` : "";
+  const waitHint = kind === "audio" ? "通常 5~15 秒" : kind === "video" ? "视频排队中，可离开页面" : "排队中…";
+  const T = (s) => i18nTranslate(s, i18nLang);
+  const card = document.createElement("article");
+  card.className = "tcard now";
+  card.innerHTML = `
+    <div class="thead"><span class="mode">${T("本次任务")}</span><span class="nm" data-src="${esc(label)}">${esc(label)}</span>
+      <button class="del" title="${T("关闭本次任务")}" aria-label="${T("关闭")}">✕</button></div>
+    <div class="tmeta">${new Date().toLocaleString("zh-CN", { hour12: false })}${dur}</div>
+    <div class="tprog">
+      <div class="bar"><i></i></div>
+      <div class="row"><span class="pct">0%</span><span class="eta">${T(waitHint)}</span></div>
+    </div>`;
+  card.querySelector(".del").addEventListener("click", (e) => {
+    e.stopPropagation();
+    card.classList.remove("now");
+    card.classList.add("done");
+    card.querySelector(".tprog")?.remove();
+  });
+  grid.prepend(card);
+  openTaskbar(gridId);
+  if (kind === "audio"){
+    const t0 = Date.now();
+    astageStop();
+    aTimer = setInterval(() => {
+      const el = card.querySelector(".tprog .eta");
+      if (!el || !card.classList.contains("now")){ astageStop(); return; }
+      el.textContent = `已等待 ${((Date.now() - t0) / 1000).toFixed(1)}s · 通常 5~15 秒`;
+    }, 200);
+  }
+  return card;
+}
+
+/* 旧舞台函数：保持调用方签名，内部全部改为"no-op + 让本次任务卡接管" */
+function stageBusy(label){ nowTaskCard("image", label); }
+function vstageBusy(label){ nowTaskCard("video", label, { duration: $("t2v-dur") ? $("t2v-dur").value : "" }); }
+function astageBusy(label){ nowTaskCard("audio", label); }
+function setStageVideo(){ }
+function setStageAudio(){ astageStop(); }
+/* 完成不留痕：结果卡已由 onResult 的 stream.add 落地，本次任务卡直接移除 */
+function stageDone(kind){
+  $(kind === "video" ? "v-history-body" : kind === "audio" ? "tts-history-body" : "history-body")
+    .querySelector(".tcard.now")?.remove();
+  astageStop();
+}
+function stageFailed(kind, msg){
+  const gridId = kind === "video" ? "v-history-body" : kind === "audio" ? "tts-history-body" : "history-body";
+  const card = $(gridId).querySelector(".tcard.now");
+  if (kind === "audio") astageStop();
+  if (card){
+    card.classList.remove("now");
+    card.classList.add("failed");
+    const T = (s) => i18nTranslate(s, i18nLang);
+    const prog = card.querySelector(".tprog");
+    if (prog) prog.outerHTML = `<div class="tfail">${T("生成失败")}：${esc(msg || "请查看后端日志")}</div>`;
+    const mode = card.querySelector(".thead .mode");
+    if (mode) mode.textContent = T("失败");
+  }
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/* ── 任务列表：收放（贴最右侧的独立边栏）── */
+function taskbarSync(){
+  const active = document.querySelector(".view.active .taskbar");
+  const open = active ? !active.classList.contains("collapsed") : false;
+  document.body.classList.toggle("tb-open", open);
+}
+document.querySelectorAll(".taskbar .handle").forEach(h => {
+  h.addEventListener("click", () => {
+    h.closest(".taskbar").classList.toggle("collapsed");
+    taskbarSync();
+  });
+});
+/* 生成时自动展开当前视图的任务列表 */
+function openTaskbar(gridId){
+  const map = { "history-body": "i-taskbar", "v-history-body": "v-taskbar", "tts-history-body": "a-taskbar" };
+  const tb = $(map[gridId]);
+  if (!tb) return;
+  if (tb.classList.contains("collapsed")){
+    tb.classList.remove("collapsed");
+    taskbarSync();
+  }
+}
