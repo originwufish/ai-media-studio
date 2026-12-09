@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from . import main as _main
 
 _dist = os.path.abspath(os.path.join(os.path.dirname(_main.__file__), "..", "..", "frontend", "dist"))
+_frontend = os.path.abspath(os.path.join(os.path.dirname(_main.__file__), "..", "..", "frontend"))
 
 
 def server() -> FastAPI:
@@ -34,12 +35,11 @@ def server() -> FastAPI:
             continue
         app.router.routes.append(route)
 
-    # hashed build assets (not served by the /static mount, which points at the repo)
+    # hashed build assets
     if os.path.isdir(os.path.join(_dist, "assets")):
         app.mount("/assets", StaticFiles(directory=os.path.join(_dist, "assets")), name="dist-assets")
 
-    # SPA fallback for deep links like /#video (hash is client-side; this
-    # catches rare non-API 404s)
+    # SPA fallback for deep links (hash is client-side; this catches rare non-API 404s)
     @app.get("/{full_path:path}", include_in_schema=False)
     async def _spa(full_path: str):
         if full_path.startswith(("api", "ws", "output", "voices", "static", "assets", "docs", "openapi.json")):
@@ -47,6 +47,23 @@ def server() -> FastAPI:
         if index_html:
             return FileResponse(index_html)
         raise HTTPException(404)
+
+    # 示例媒体兜底：video-prompts.json 引用的视频/参考图实际存放在 提示词/结果文件/
+    # （1.mp4 ~ 3.mp4 / 结果N.mp4 / 参考图N.png），而 /static 只挂 frontend/。
+    # 若 frontend/ 根目录没有该文件，则尝试从 结果文件/ 目录补一份。
+    _extra_media = os.path.join(_frontend, "..", "提示词", "结果文件")
+    _extra_media = os.path.abspath(_extra_media)
+    if os.path.isdir(_extra_media):
+        @app.get("/media-fallback/{filename}", include_in_schema=False)
+        async def _media_fallback(filename: str):
+            p = os.path.join(_extra_media, os.path.basename(filename))
+            if os.path.isfile(p):
+                from fastapi.responses import FileResponse as FR
+                ext = os.path.splitext(p)[1].lower()
+                mt = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                      ".mp4": "video/mp4", ".webm": "video/webm"}.get(ext, "application/octet-stream")
+                return FR(p, media_type=mt)
+            raise HTTPException(404)
 
     # share lifespan with main app (ComfyUI WS broadcast)
     app.router.lifespan_context = _main.app.router.lifespan_context

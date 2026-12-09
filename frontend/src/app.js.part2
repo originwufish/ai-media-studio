@@ -59,6 +59,13 @@ async function loadExamples(){
     const r = await fetch("/static/prompts.json?v=" + Date.now(), { cache: "no-store" });
     if (!r.ok) throw new Error("HTTP " + r.status);
     exList = await r.json();
+    /* 字段映射：prompts.json 是 {category, image}，渲染需要 {cat, img}。
+       缩略图已预下载到 frontend/images/（/images/caseN.jpg → /static/images/caseN.jpg），
+       404 时 onerror 回退占位 */
+    exList.forEach(x => {
+      x.cat = x.category || x.cat || "";
+      x.img = x.image ? "/static" + x.image : (x.img || null);
+    });
     const cnt = $("ex-cnt");
     if (cnt) cnt.textContent = exList.length;
     renderExFilter(); renderExGrid();
@@ -83,17 +90,18 @@ function renderExGrid(){
   const list = exList.filter(x => exFilter === "all" || x.cat === exFilter).slice(0, 60);
   grid.innerHTML = list.map(x => `
     <div class="ex-card" data-id="${x.id}">
-      <div class="th">${x.img ? `<img src="${x.img}" alt="" loading="lazy"/>` : `<div class="ph"></div>`}</div>
+      <div class="th">${x.img ? `<img src="${x.img}" alt="" loading="lazy" onerror="this.outerHTML='<div class=\\'ph\\'></div>'"/>` : `<div class="ph"></div>`}</div>
       <div class="bar"><span class="nm">${esc(x.title)}</span><span class="tag">${esc(x.cat)}</span></div>
       <button class="use" data-use="${x.id}">使用</button>
     </div>`).join("");
   grid.querySelectorAll("[data-use]").forEach(b => b.addEventListener("click", () => useExample(b.dataset.use)));
 }
-function useExample(id){
-  const x = exList.find(v => v.id === id);
-  if (!x) return;
+window.useExample = function(id){
+  const x = exList.find(v => String(v.id) === String(id));
+  if (!x) return toast("未找到该示例", false);
   const ta = $("t2i-prompt");
-  ta.value = x.prompt || x.title; ta.focus(); ta.scrollIntoView({ block: "center", behavior: "smooth" });
+  ta.value = x.prompt || x.title || "";
+  ta.focus(); ta.scrollIntoView({ block: "center", behavior: "smooth" });
   toast("已载入示例提示词，按发送即可生成");
 }
 $("ex-toggle").addEventListener("click", () => {
@@ -111,7 +119,8 @@ async function loadVideoExamples(){
   try {
     const r = await fetch("/static/video-prompts.json?v=" + Date.now(), { cache: "no-store" });
     if (!r.ok) throw new Error("HTTP " + r.status);
-    /* video-prompts.json 原始字段 → 示例卡字段（cat/thumb/clip/dur/prompt/title） */
+    /* video-prompts.json 原始字段 → 示例卡字段（cat/thumb/clip/dur/prompt/title）。
+       媒体文件在 frontend/ 根目录（参考图N.png / 结果N.mp4），统一 /static/ 前缀 */
     vexList = (await r.json()).map(x => ({
       id: x.id,
       cat: x.category || "文生视频",
@@ -120,7 +129,8 @@ async function loadVideoExamples(){
       dur: x.duration,
       mode: x.mode,
       aspect: x.aspect,
-      thumb: (x.images && x.images[0]) || null,
+      images: (x.images || []).map(u => "/static/" + u),
+      thumb: (x.images && x.images[0]) ? "/static/" + x.images[0] : null,
       clip: x.video ? "/static/" + x.video : null,
     }));
     const cnt = $("vex-cnt");
@@ -154,13 +164,37 @@ function renderVexGrid(){
     v.parentElement.parentElement.addEventListener("mouseleave", () => v.pause());
   });
 }
-function useVideoExample(id){
-  const x = vexList.find(v => v.id === id);
-  if (!x) return;
+window.useVideoExample = function(id){
+  const x = vexList.find(v => String(v.id) === String(id));
+  if (!x) return toast("未找到该示例", false);
+  /* 切到示例对应的视频模式 */
+  if (x.mode){
+    const btn = document.querySelector(`.subtabs [data-vmode="${x.mode}"]`);
+    if (btn) btn.click();
+  }
   const ta = $("t2v-prompt");
   ta.value = x.prompt || x.title; ta.focus(); ta.scrollIntoView({ block: "center", behavior: "smooth" });
   if (x.dur) $("t2v-dur").value = x.dur;
-  toast("已载入示例提示词，按发送即可生成");
+  if (x.aspect && x.aspect !== "auto"){
+    const b = document.querySelector(`#t2v-ar [data-v="${x.aspect}"]`);
+    if (b) b.click();
+  }
+  /* 清空旧图后填充参考图槽位（img2vid/firstlast/reference） */
+  [0, 1, 2].forEach(i => {
+    const drop = $("v-slot-" + i);
+    if (drop) drop.querySelector("img")?.remove();
+  });
+  let i = 0;
+  for (const url of (x.images || [])){
+    const drop = $("v-slot-" + i);
+    if (!drop) break;
+    const img = document.createElement("img");
+    img.src = url;
+    drop.appendChild(img);
+    drop.classList.add("has");
+    i++;
+  }
+  toast("已载入示例，参考图已填充，按发送即可生成");
 }
 $("vex-toggle").addEventListener("click", () => {
   const f = $("vex-filter"), g = $("vex-grid");
