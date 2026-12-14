@@ -33,6 +33,9 @@ Thumbs.db
 # Local reference material / 本地素材（参考图、原始需求文档、结果文件，不入库）
 提示词/
 
+# 旧版本备份目录（本地保留，不入库，避免污染 GitHub 语言统计）
+archive/
+
 # Dev scratch
 frontend/src/app.js.part*
 frontend/prompts.backup.json

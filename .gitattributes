@@ -1,0 +1,7 @@
+# GitHub 语言统计口径
+# 入口 HTML 只是页面骨架，真实逻辑在 frontend/src/*.js，不计入语言占比
+frontend/index.html linguist-documentation
+# 静态草稿/示意图不属于源码
+tools/*.html linguist-documentation
+# 历史备份目录即使被提交也不参与统计
+archive/** linguist-vendored
