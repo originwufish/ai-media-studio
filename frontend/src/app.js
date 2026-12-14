@@ -1310,10 +1310,12 @@ async function seedDemoHistory(){
     if (!r.ok) return;
     const list = await r.json();
     const store = histLoad();
-    const byUrl = new Map(store.map(x => [x.url, x]));
+    /* 按文件名（产出文件名唯一）匹配，避免同一条结果因 /output 与 /static/samples 路径不同而重复注入 */
+    const byKey = new Map(store.map(x => [x.name || x.url, x]));
     let added = 0, patched = 0;
     for (const d of [...list].reverse()){
-      const had = byUrl.get(d.url);
+      const key = d.name || d.url;
+      const had = byKey.get(key);
       if (had){
         /* 已有同一条结果但当时没记下提示词（例如接口直调、或旧版本记录）→ 用预置里的补上 */
         if (!had.prompt && d.prompt){ had.prompt = d.prompt; patched++; }
@@ -1328,7 +1330,7 @@ async function seedDemoHistory(){
         duration: d.duration || 0, params: null,
       };
       store.unshift(info);
-      byUrl.set(d.url, info);
+      byKey.set(key, info);
       added++;
     }
     if (added || patched) histSave(store);
