@@ -286,7 +286,7 @@ body.tb-open .topbar{width:auto}
 .tcard .tmeta b{color:var(--ink-2);font-weight:500}
 .tcard .tmedia{position:relative;background:#0a0a0c}
 .tcard .tmedia video{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:#000}
-.tcard .tmedia img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;cursor:zoom-in}
+.tcard .tmedia img{width:100%;aspect-ratio:16/9;object-fit:contain;display:block;background:#000;cursor:zoom-in}
 .tcard .tmedia .pp{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.18);
   opacity:0;transition:opacity .15s}
 .tcard .tmedia:hover .pp{opacity:1}
@@ -1173,28 +1173,53 @@ function srv(n, ok){ $("srv-" + n).className = "srv " + (ok ? "ok" : "err"); }
 checkHealth();
 setInterval(checkHealth, 30000);
 
-/* ── ComfyUI 进度：纯事件驱动（无时间兜底，便于验证 progress_state 准确性）── */
+/* ── ComfyUI 进度：纯事件驱动 ──
+   参考 api_think_1.py 的取进度方式：提交拿到 prompt_id 后按 expected_prompt_id 过滤
+   WS 事件，只有当前任务的事件才动进度条；采样期百分比封顶 99，完成才写 100。
+   后端在入队成功时广播 submitted 事件（含 prompt_id），前端据此认领本次任务。 */
 let comfyWs = null, comfyWsRetry = 0;
+let myPromptId = null;     // 本次任务的 prompt_id
+let expectSubmit = false;  // 点了发送、等待 submitted 事件认领
+let runProg = { started: false, sampling: 0 };
 
-function setProg(){
-  /* 存档版：不接 ComfyUI 的全局 WS 进度。
-     后端 /ws/progress 会广播所有任务的事件，旧任务结束会立刻把本次任务顶成 100% 完成；
-     这里保持「0% · 排队中…」，等 HTTP 返回后直接落结果卡。 */
+function setProg(pct, label){
+  pct = Math.max(0, Math.min(100, Math.round(pct)));
+  document.querySelectorAll(".tcard.now .tprog .bar i").forEach(el => el.style.width = pct + "%");
+  document.querySelectorAll(".tcard.now .tprog .pct").forEach(el => el.textContent = pct + "%");
+  if (label) document.querySelectorAll(".tcard.now .tprog .eta").forEach(el => setI18nText(el, label));
 }
 function stopProg(){ /* 无定时器，占位 */ }
 
+/* 节点进度 → 展示百分比（同 api_think_1.py _ws_progress_percent：未完成封顶 99） */
+function wsPercent(cur, total){
+  if (!total || total <= 0) total = 1;
+  return Math.min(99, Math.round(cur / total * 100));
+}
+
 function connectComfyWs(){
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  const wsUrl = "ws://127.0.0.1:8080/ws/progress";
+  const wsUrl = `${proto}://${location.hostname}:8080/ws/progress`;
   comfyWs = new WebSocket(wsUrl);
   comfyWs.onmessage = (e) => {
     try {
       const d = JSON.parse(e.data);
       const t = d.type, data = d.data || {};
+      if (t === "submitted"){
+        // 只认自己点发送后收到的第一个 submitted（本地单用户场景）
+        if (expectSubmit){
+          expectSubmit = false;
+          myPromptId = data.prompt_id || null;
+          runProg = { started: false, sampling: 0 };
+          setProg(0, "排队/加载中…");
+        }
+        return;
+      }
+      if (!myPromptId || data.prompt_id !== myPromptId) return; // 别的任务的事件不动本次任务卡
       if (t === "progress"){
         // 旧版 KSampler 精确步进
-        const val = data.value, max = data.max || 1;
-        setProg(val / max * 100, `采样 ${val}/${max}`);
+        runProg.started = true;
+        runProg.sampling = wsPercent(data.value, data.max);
+        setProg(runProg.sampling, `采样 ${data.value}/${data.max}`);
       } else if (t === "progress_state"){
         // 新版：data.nodes.{node_id}.{value,max,state}，采样节点 max>1
         const nodes = data.nodes || {};
@@ -1202,18 +1227,23 @@ function connectComfyWs(){
           const ns = nodes[nid];
           const v = ns.value || 0, m = ns.max || 1;
           if (m > 1){
-            setProg(Math.min(99, v / m * 100), `采样 ${v}/${m}`);
+            runProg.started = true;
+            runProg.sampling = wsPercent(v, m);
+            setProg(runProg.sampling, `采样 ${v}/${m}`);
           }
         }
       } else if (t === "executed"){
-        setProg(99, "后处理中…");
+        if (runProg.started && runProg.sampling >= 99) setProg(99, "后处理中…");
+        else if (!runProg.started) setProg(0, "加载模型…");
       } else if (t === "execution_success"){
         setProg(100, "完成");
+        runProg = { started: false, sampling: 0 };
       } else if (t === "execution_start"){
+        runProg = { started: false, sampling: 0 };
         setProg(0, "排队/加载中…");
       } else if (t === "executing" && data.node === null){
         setProg(100, "完成");
-      } else if (t === "exec_error"){
+      } else if (t === "exec_error" || t === "execution_error"){
         setProg(0, "出错");
       }
     } catch {}
@@ -1740,6 +1770,9 @@ loadExamples();
 /* ── 结果流：本次任务卡 + 结果卡（17:55）── */
 const streams = {};
 const resultMeta = {};
+/* 语音任务没有 ComfyUI 事件，用等待计时器给进度条一点反馈 */
+let aTimer = null;
+function astageStop(){ if (aTimer){ clearInterval(aTimer); aTimer = null; } }
 function nowTaskCard(kind, label){
   const gridId = kind === "video" ? "v-history-body" : kind === "audio" ? "tts-history-body" : "history-body";
   const grid = $(gridId);
@@ -1763,13 +1796,26 @@ function nowTaskCard(kind, label){
   const tb = grid.closest(".taskbar");
   if (tb && tb.classList.contains("collapsed")) tb.classList.remove("collapsed");
   if (typeof syncTaskbar === "function") syncTaskbar();
+  if (kind === "audio"){
+    astageStop();
+    const t0 = Date.now();
+    aTimer = setInterval(() => {
+      const el = card.querySelector(".tprog .eta");
+      if (!el || !card.isConnected){ astageStop(); return; }
+      setI18nText(el, `已等待 ${((Date.now() - t0) / 1000).toFixed(1)}s · 通常 5~15 秒`);
+    }, 200);
+  }
   return card;
 }
 function stageDone(kind){
+  astageStop();
+  myPromptId = null; expectSubmit = false;
   const gridId = kind === "video" ? "v-history-body" : kind === "audio" ? "tts-history-body" : "history-body";
   $(gridId)?.querySelector(".tcard.now")?.remove();
 }
 function stageFailed(kind, msg){
+  astageStop();
+  myPromptId = null; expectSubmit = false;
   const gridId = kind === "video" ? "v-history-body" : kind === "audio" ? "tts-history-body" : "history-body";
   const card = $(gridId)?.querySelector(".tcard.now");
   if (!card) return;
@@ -1824,6 +1870,8 @@ function openResultPop(url){
   pop.querySelector(".act-dl").onclick = () => {
     const a = document.createElement("a"); a.href = url; a.download = m.name; a.click();
   };
+  // 弹窗里点图片再放大看
+  pop.querySelector(".img-side img")?.addEventListener("click", () => openLightbox(url, m.name || ""));
   document.body.appendChild(pop);
 }
 function stream(id, kind){
@@ -1870,6 +1918,10 @@ function stream(id, kind){
         mediaEl.addEventListener("mouseenter", () => vidEl.play().catch(() => {}));
         mediaEl.addEventListener("mouseleave", () => vidEl.pause());
       }
+      if (kind === "image"){
+        // 点结果图片弹详情窗（模式/时间/原始提示词 + 填入/复制/下载）
+        card.querySelector(".tmedia img")?.addEventListener("click", () => openResultPop(url));
+      }
       grid.prepend(card);
       this.n++; this.sync();
     },
@@ -1909,6 +1961,7 @@ $("t2i-go").addEventListener("click", async () => {
   setBusy(btn, true);
   const modelLabel = model === "z-image" ? "Z-Image" : "Qwen 2.1";
   const cell = stream("history-body","image").busy("文生图 · " + modelLabel);
+  expectSubmit = true;
   try {
     const d = await api("/api/image/text2img", { method:"POST", body: fd });
     lastSubmit = prompt;
@@ -1937,6 +1990,7 @@ $("edit-go").addEventListener("click", async () => {
   const btn = $("edit-go");
   setBusy(btn, true);
   const cell = stream("history-body","image").busy("编辑图片" + (editFiles[1]||editFiles[2] ? " · 多参考" : ""));
+  expectSubmit = true;
   try {
     const d = await api("/api/image/img2img", { method:"POST", body: fd });
     lastSubmit = prompt;
@@ -1966,6 +2020,7 @@ $("t2v-go").addEventListener("click", async () => {
   setBusy(btn, true);
   const label = VMODES[vmode].label;
   const cell = stream("v-history-body","video").busy(label);
+  expectSubmit = true;
   try {
     const d = await api("/api/video/generate", { method:"POST", body: fd });
     lastSubmit = prompt;
@@ -2322,6 +2377,10 @@ const DICT = {
   "历史": ["History", "歷史"],
   "任务列表": ["Tasks", "任務清單"],
   "排队中…": ["Queued…", "排隊中…"],
+  "排队/加载中…": ["Queued / loading…", "排隊/載入中…"],
+  "加载模型…": ["Loading model…", "載入模型…"],
+  "后处理中…": ["Post-processing…", "後處理中…"],
+  "出错": ["Error", "出錯"],
   "视频排队中，可离开页面": ["Video queued — you can leave this page", "影片排隊中，可離開頁面"],
   "通常 5~15 秒": ["usually 5–15 s", "通常 5~15 秒"],
   "请查看后端日志": ["see backend logs", "請查看後端日誌"],
@@ -2692,6 +2751,9 @@ function initI18n(){
 
   applyI18n(true);
 }
+
+// 暴露动态文本入口到全局：进度条 setProg、语音等待计时器等顶层代码要调用
+window.setI18nText = setI18nText;
 
 initI18n();
 })();

@@ -105,7 +105,7 @@ function seg(id, get, set){
     });
   });
 }
-let t2i_ar="auto", t2i_res="1K", t2i_batch=1, edit_ar="auto", edit_res="1K", t2v_ar="auto", t2v_res="1K";
+let t2i_ar="1:1", t2i_res="1K", t2i_batch=1, edit_ar="auto", edit_res="1K", t2v_ar="auto", t2v_res="1K";
 seg("t2i-ar", () => t2i_ar, v => t2i_ar = v);
 seg("t2i-res", () => t2i_res, v => t2i_res = v);
 seg("t2i-batch", () => t2i_batch, v => t2i_batch = parseInt(v,10));
@@ -115,7 +115,7 @@ seg("t2v-ar", () => t2v_ar, v => t2v_ar = v);
 seg("t2v-res", () => t2v_res, v => t2v_res = v);
 
 /* ── 示例库（图片）── */
-let exList = [], exFilter = "all", exShown = 24;
+let exList = [], exFilter = "all", exShown = 24, exQ = "";
 const EX_PAGE = 24;
 const EX_CATS = [
   ["all", "全部"], ["ui", "UI 与界面"], ["poster", "海报与排版"], ["photo", "摄影与写实"],
@@ -145,7 +145,8 @@ async function loadExamples(){
        404 时 onerror 回退占位 */
     exList.forEach(x => {
       x.cat = CAT_MAP[(x.category || "").toLowerCase()] || "app";
-      x.catLabel = x.category || x.catLabel || "";
+      /* 卡片角标跟筛选按钮用同一套中文分类名，别把 prompts.json 里的英文 category 直接显示出来 */
+      x.catLabel = (EX_CATS.find(([id]) => id === x.cat) || ["", x.category || ""])[1];
       x.img = x.image ? "/static" + x.image : (x.img || null);
       x.prompt = x.prompt || x.promptPreview || "";
     });
@@ -175,7 +176,11 @@ function exCardHtml(x, kind){
      占位 HTML 放 data-ph 属性里，用事件委托处理，避免内联 onerror 里嵌套引号把 innerHTML 弄碎 */
   const phData = 'data-ph=\'<div class="ph"><span>无预览</span></div>\'';
   const media = kind === "vex"
-    ? (x.clip ? `<video src="${x.clip}" muted loop playsinline preload="metadata" ${phData}></video>` : (x.thumb ? `<img src="${x.thumb}" alt="" loading="lazy" ${phData}/>` : `<div class="ph"><span>无预览</span></div>`))
+    /* 视频示例卡：封面图打底，另外挂一个静音 <video>，鼠标移上去才加载并播放（不出声），
+       移开暂停回到封面；点击仍然进弹窗看完整成片 */
+    ? (x.clip
+        ? `${x.cover ? `<img src="${x.cover}" alt="" loading="lazy" ${phData}/>` : ""}<video class="hv" src="${x.clip}" muted loop playsinline preload="none"></video>`
+        : (x.thumb ? `<img src="${x.thumb}" alt="" loading="lazy" ${phData}/>` : `<div class="ph"><span>无预览</span></div>`))
     : (x.img ? `<img src="${x.img}" alt="" loading="lazy" ${phData}/>` : `<div class="ph"><span>无预览</span></div>`);
   const tag = kind === "vex" ? x.cat : x.catLabel;
   return `
@@ -197,13 +202,23 @@ function bindExGrid(grid, kind, openDialog){
     e.stopPropagation(); openDialog(b.dataset.use);
   }));
 }
+/* 关键词命中：标题 / 提示词正文 / 分类 / 来源作者 / 风格场景标签，空格分隔的多词需全部命中 */
+function exHit(x, q){
+  const hay = [x.title, x.prompt, x.catLabel, x.category, x.sourceLabel, "#" + x.id,
+    ...(Array.isArray(x.styles) ? x.styles : []), ...(Array.isArray(x.scenes) ? x.scenes : [])]
+    .filter(Boolean).join(" ").toLowerCase();
+  return q.split(/\s+/).every(w => hay.includes(w));
+}
 function renderExGrid(){
   const grid = $("ex-grid");
-  const all = exList.filter(x => exFilter === "all" || x.cat === exFilter);
+  const q = exQ.trim().toLowerCase();
+  const all = exList.filter(x => (exFilter === "all" || x.cat === exFilter) && (!q || exHit(x, q)));
   const total = all.length;
   const shown = Math.min(exShown, total);
   const list = all.slice(0, shown);
-  grid.innerHTML = list.map(x => exCardHtml(x, "ex")).join("") +
+  const cnt = $("ex-cnt");
+  if (cnt) cnt.textContent = q || exFilter !== "all" ? `${total} / ${exList.length}` : exList.length;
+  grid.innerHTML = (list.length ? list.map(x => exCardHtml(x, "ex")).join("") : `<div class="empty"><b>没有匹配的示例</b>换个关键词试试，或切回「全部」分类</div>`) +
     (shown < total ? `<button class="ex-more" id="ex-more" aria-label="加载更多"><span class="bar"><i style="width:${Math.round(shown / total * 100)}%"></i></span><span class="tx"><b>${shown} / ${total}</b><em>加载更多</em></span></button>` : "");
   bindExGrid(grid, "ex", openExDialog);
   const more = grid.querySelector("#ex-more");
@@ -212,14 +227,62 @@ function renderExGrid(){
     m.outerHTML = m.dataset.ph;
   }, { once: true }));
 }
+/* 图片示例载入：除提示词外，还按「示例图本身」的宽高比和像素带出比例/分辨率，
+   文字排版类示例（UI / 海报 / 图表 / 文档 / 品牌）改用 Qwen 2.1，其余用 Z-Image */
+const AR_PRESETS = [["1:1", 1], ["2:3", 2 / 3], ["3:2", 3 / 2], ["9:16", 9 / 16], ["16:9", 16 / 9], ["21:9", 21 / 9]];
+function pickAr(w, h){
+  if (!(w > 0 && h > 0)) return null;
+  const r = w / h;
+  let best = "1:1", bd = Infinity;
+  for (const [k, v] of AR_PRESETS){
+    const d = Math.abs(Math.log(r / v));
+    if (d < bd){ bd = d; best = k; }
+  }
+  return best;
+}
+function pickRes(w, h){
+  /* 示例库里的图都是 640px 缩略图，原始分辨率已不可知，统一按 1K 出图 */
+  return "1K";
+}
+/* 所有提示词案例统一用 Qwen 2.1 扩写（示例库里没有模型字段，默认走扩写模型） */
+function applyImageExampleParams(x, size){
+  const applied = [];
+  if (size){
+    const ar = pickAr(size.w, size.h);
+    const ab = ar && document.querySelector(`#t2i-ar [data-v="${ar}"]`);
+    if (ab && ab.getAttribute("aria-pressed") !== "true") ab.click();
+    if (ab) applied.push("比例 " + ar);
+    const res = pickRes(size.w, size.h);
+    const rb = document.querySelector(`#t2i-res [data-v="${res}"]`);
+    if (rb && rb.getAttribute("aria-pressed") !== "true") rb.click();
+    applied.push("分辨率 " + res);
+  }
+  const model = "qwen2.1";
+  const sel = $("t2i-model");
+  if (sel && sel.value !== model) sel.value = model;
+  applied.push("模型 Qwen Image 2.1");
+  return applied;
+}
 window.useExample = function(id){
   const x = exList.find(v => String(v.id) === String(id));
   if (!x) return toast("未找到该示例", false);
+  document.querySelector('.tabs [data-view="image"]').click();
   const ta = $("t2i-prompt");
   ta.value = x.prompt || x.title || "";
   ta.focus(); ta.scrollIntoView({ block: "center", behavior: "smooth" });
-  toast("已载入示例提示词，按发送即可生成");
-}
+  if (x.img){
+    const im = new Image();
+    im.onload = () => {
+      const applied = applyImageExampleParams(x, { w: im.naturalWidth, h: im.naturalHeight });
+      toast(`已载入示例：${applied.join(" · ")}，按发送即可生成`);
+    };
+    im.onerror = () => { applyImageExampleParams(x, null); toast("已载入示例提示词，按发送即可生成"); };
+    im.src = x.img;
+  } else {
+    const applied = applyImageExampleParams(x, null);
+    toast(`已载入示例：${applied.join(" · ")}，按发送即可生成`);
+  }
+};
 /* 示例详情弹窗：大图 + 原始提示词 + 填入输入框 / 复制原文 / 来源 */
 let exDialog = null;
 function closeExDialog(){ if (exDialog){ exDialog.remove(); exDialog = null; } }
@@ -254,12 +317,8 @@ function openExDialog(id){
   d.addEventListener("click", (e) => { if (e.target === d) closeExDialog(); });
   const fill = d.querySelector("#exd-fill");
   if (fill) fill.onclick = () => {
-    const ta = $("t2i-prompt");
-    ta.value = text;
-    document.querySelector('.tabs [data-view="image"]').click();
-    ta.focus(); ta.scrollIntoView({ block: "center", behavior: "smooth" });
     closeExDialog();
-    toast("已载入输入框，按发送即可生成");
+    window.useExample(x.id);
   };
   const copy = d.querySelector("#exd-copy");
   if (copy) copy.onclick = () => {
@@ -270,10 +329,21 @@ function openExDialog(id){
   requestAnimationFrame(() => d.classList.add("on"));
 }
 $("ex-toggle").addEventListener("click", () => {
-  const f = $("ex-filter"), g = $("ex-grid");
+  const f = $("ex-filter"), g = $("ex-grid"), s = $("ex-search-row");
   const hidden = f.hidden;
-  f.hidden = !hidden; g.hidden = !hidden;
+  f.hidden = !hidden; g.hidden = !hidden; if (s) s.hidden = !hidden;
 });
+/* 图片示例关键词搜索 */
+(function bindExSearch(){
+  const inp = $("ex-search"), clr = $("ex-search-clr");
+  if (!inp) return;
+  const sync = () => { if (clr) clr.hidden = !exQ; renderExGrid(); };
+  inp.addEventListener("input", () => { exQ = inp.value; exShown = EX_PAGE; sync(); });
+  inp.addEventListener("keydown", (e) => {
+    if (e.key === "Escape"){ inp.value = ""; exQ = ""; sync(); inp.blur(); }
+  });
+  if (clr) clr.addEventListener("click", () => { inp.value = ""; exQ = ""; sync(); inp.focus(); });
+})();
 loadExamples();
 
 /* ── 示例库（视频）── */
@@ -297,6 +367,8 @@ async function loadVideoExamples(){
       images: (x.images || []).map(u => "/static/" + u),
       thumb: (x.images && x.images[0]) ? "/static/" + x.images[0] : null,
       clip: x.video ? "/static/" + x.video : null,
+      /* 首帧封面：列表卡用它代替 <video>，避免只拉 metadata 时空白，也省流量 */
+      cover: x.cover ? "/static/" + x.cover : null,
     }));
     const cnt = $("vex-cnt");
     if (cnt) cnt.textContent = vexList.length;
@@ -327,10 +399,21 @@ function renderVexGrid(){
   bindExGrid(grid, "vex", openVexDialog);
   const more = grid.querySelector("#vex-more");
   if (more) more.addEventListener("click", () => { vexShown += EX_PAGE; renderVexGrid(); });
-  /* 缩略图悬停自动播放视频，移开暂停 */
+  /* 缩略图悬停自动播放视频，移开暂停回到封面（静音预览，别突然出声） */
   grid.querySelectorAll(".ex-card .th video").forEach(v => {
-    v.closest(".ex-card").addEventListener("mouseenter", () => v.play().catch(() => {}));
-    v.closest(".ex-card").addEventListener("mouseleave", () => { v.pause(); v.currentTime = 0; });
+    const c = v.closest(".ex-card");
+    v.muted = true; v.loop = true;
+    c.addEventListener("mouseenter", () => {
+      v.preload = "auto";
+      if (!v.dataset.ready){ v.load(); v.dataset.ready = "1"; }
+      v.muted = true;
+      v.play().then(() => v.classList.add("on")).catch(() => {});
+    });
+    c.addEventListener("mouseleave", () => {
+      v.pause(); v.currentTime = 0; v.classList.remove("on");
+    });
+    /* 素材缺失或解码失败：撤掉视频层，静止在封面上，不显示破图 */
+    v.addEventListener("error", () => { v.remove(); }, { once: true });
   });
   grid.querySelectorAll("[data-ph]").forEach(m => m.addEventListener("error", () => {
     m.outerHTML = m.dataset.ph;
@@ -359,11 +442,11 @@ function openVexDialog(id){
       <div class="hd"><h3>${esc(x.title)}</h3><button class="x" aria-label="关闭">✕</button></div>
       <div class="bd">
         <div class="media">
-          ${x.clip ? `<video src="${x.clip}" controls autoplay loop playsinline></video>` : (x.thumb ? `<img src="${x.thumb}" alt="${esc(x.title)}"/>` : "")}
-          ${refs ? `<div class="refs">${refs}</div>` : ""}
+          ${x.clip ? `<video src="${x.clip}"${x.cover ? ` poster="${x.cover}"` : ""} controls autoplay loop muted playsinline preload="metadata"></video>` : (x.thumb ? `<img src="${x.thumb}" alt="${esc(x.title)}"/>` : "")}
         </div>
         <div class="info">
           <div class="meta"><span class="tag">${esc(x.cat)}</span>${durTag}${aspTag}</div>
+          ${refs ? `<div class="refline"><span class="rlab">参考图</span>${refs}</div>` : ""}
           <div class="plab">原始提示词</div>
           ${text ? `<pre data-no-i18n>${esc(text)}</pre>` : `<p class="plab" data-i18n-src="（这条没有记录提示词）">（这条没有记录提示词）</p>`}
         </div>
@@ -375,6 +458,10 @@ function openVexDialog(id){
     </div>`;
   d.querySelector(".x").onclick = closeVexDialog;
   d.addEventListener("click", (e) => { if (e.target === d) closeVexDialog(); });
+  /* 参考图点击放大预览（叠在弹窗之上，点任意处 / Esc 关闭） */
+  d.querySelectorAll(".refline img").forEach(im => {
+    im.addEventListener("click", (e) => { e.stopPropagation(); openLightbox(im.src, "参考图"); });
+  });
   d.querySelector("#vexd-fill").onclick = () => { useVideoExample(x.id); closeVexDialog(); };
   d.querySelector("#vexd-copy").onclick = () => {
     navigator.clipboard.writeText(text).then(() => toast("已复制原文")).catch(() => toast("复制失败", false));
@@ -382,6 +469,25 @@ function openVexDialog(id){
   document.body.appendChild(d);
   vexDialog = d;
   requestAnimationFrame(() => d.classList.add("on"));
+}
+/* 视频示例的比例档位（#t2v-ar 只有这几档） */
+const V_AR_PRESETS = [["1:1", 1], ["9:16", 9 / 16], ["16:9", 16 / 9], ["21:9", 21 / 9]];
+function pickVideoAr(w, h){
+  if (!(w > 0 && h > 0)) return null;
+  const r = w / h;
+  let best = "16:9", bd = Infinity;
+  for (const [k, v] of V_AR_PRESETS){
+    const d = Math.abs(Math.log(r / v));
+    if (d < bd){ bd = d; best = k; }
+  }
+  return best;
+}
+function setVideoAr(ar){
+  if (!ar) return false;
+  const b = document.querySelector(`#t2v-ar [data-v="${ar}"]`);
+  if (!b) return false;
+  if (b.getAttribute("aria-pressed") !== "true") b.click();
+  return true;
 }
 window.useVideoExample = function(id){
   const x = vexList.find(v => String(v.id) === String(id));
@@ -393,26 +499,36 @@ window.useVideoExample = function(id){
   }
   const ta = $("t2v-prompt");
   ta.value = x.prompt || x.title; ta.focus(); ta.scrollIntoView({ block: "center", behavior: "smooth" });
-  if (x.dur) $("t2v-dur").value = x.dur;
-  if (x.aspect && x.aspect !== "auto"){
-    const b = document.querySelector(`#t2v-ar [data-v="${x.aspect}"]`);
-    if (b) b.click();
+  if (x.dur) $("t2v-dur").value = Math.min(15, Math.max(4, Number(x.dur) || 8));
+  /* 先按示例声明的宽高比落档；再用成片真实尺寸校正（声明值不一定准） */
+  if (x.aspect && x.aspect !== "auto") setVideoAr(x.aspect);
+  if (x.clip){
+    const v = document.createElement("video");
+    v.preload = "metadata"; v.muted = true;
+    v.onloadedmetadata = () => {
+      const ar = pickVideoAr(v.videoWidth, v.videoHeight);
+      if (ar && setVideoAr(ar)){
+        toast(`已载入示例：比例 ${ar}（按成片 ${v.videoWidth}×${v.videoHeight}）· ${x.dur || "?"}秒，按发送即可生成`);
+      }
+    };
+    v.src = x.clip;
   }
   /* 清空旧图后填充参考图槽位（img2vid/firstlast/reference） */
-  [0, 1, 2].forEach(i => {
+  [0, 1, 2].forEach(i => clearVFile(i));
+  (x.images || []).forEach((url, i) => {
     const drop = $("v-slot-" + i);
-    if (drop) drop.querySelector("img")?.remove();
-  });
-  let i = 0;
-  for (const url of (x.images || [])){
-    const drop = $("v-slot-" + i);
-    if (!drop) break;
+    if (!drop) return;
     const img = document.createElement("img");
     img.src = url;
     drop.appendChild(img);
     drop.classList.add("has");
-    i++;
-  }
+    /* 示例图只有 URL，取回 Blob 塞进槽位，提交时才真的带上参考图（工具条由 setVFile 补齐） */
+    fetch(url).then(r => r.blob()).then(b => {
+      if (!drop.classList.contains("has")) return;
+      const name = url.split("/").pop() || ("ref_" + i + ".png");
+      setVFile(i, new File([b], name, { type: b.type || "image/png" }));
+    }).catch(() => {});
+  });
   toast("已载入示例，参考图已填充，按发送即可生成");
 }
 $("vex-toggle").addEventListener("click", () => {
@@ -437,6 +553,7 @@ setInterval(checkHealth, 30000);
 
 /* ── ComfyUI 进度：纯事件驱动（无时间兜底，便于验证 progress_state 准确性）── */
 let comfyWs = null, comfyWsRetry = 0;
+let runPid = null;   // 本次提交的 prompt_id，用来忽略别的任务的广播
 
 function setProg(pct, label){
   pct = Math.max(0, Math.min(100, Math.round(pct)));
@@ -446,9 +563,61 @@ function setProg(pct, label){
 }
 function stopProg(){ /* 无定时器，占位 */ }
 
-/* 单次生成内的进度状态：用来区分"采样前/采样中/收尾"三个阶段，
-   避免 workflow 前几个节点一 executed 就把进度条顶到 99% */
-let runProg = { started: false, sampling: 0 };
+/* 单次生成内的进度状态：把 workflow 里多个"各自 0→100"的节点进度，映射成一条
+   只增不减的全局进度（借鉴 api_think_1.py 的 progress_ctx 分段映射思路）。
+   实测证据：
+   · 视频：418(SelfLiftH3Sampler) 12 步跑一遍，之后 387(VHS_VideoCombine) 又跑 1/107→107/107
+   · 图片 Qwen2.1：471(LLM 提示词扩写) token 流 988→4096/4096 先冲满，再 458(KSampler) 25 步冲满
+   分段：扩写/预处理 0–15%，主采样 15–90%，其余节点（视频合成/VAE 等）90–99%，100 只由完成事件写。
+   "步数巨大"（>512，token 流）的首个多步节点判定为扩写段，否则首个多步节点就是主采样。 */
+const PRE_SPAN = 15, SAMPLE_END = 90;
+let runProg = { run: false, pre: null, node: null, sVal: 0, sMax: 0, pct: 0 };
+function resetRunProg(){ runProg = { run: false, pre: null, node: null, sVal: 0, sMax: 0, pct: 0 }; }
+
+function setProgLabel(label){
+  if (!label) return;
+  document.querySelectorAll(".tcard.now .tprog .eta").forEach(el => setI18nText(el, label));
+}
+
+function progPush(pct, label){
+  pct = Math.max(runProg.pct, Math.min(99, pct));  // 单调递增，永不回退
+  runProg.pct = pct;
+  setProg(pct, label);
+}
+
+function onStepProgress(nid, v, m){
+  if (!(m > 1) || nid === undefined || nid === null) return;
+  const p = runProg;
+  p.run = true;
+  // ① 扩写/预处理段（token 流，步数极大）
+  if (p.pre === nid){
+    progPush(Math.min(1, v / m) * PRE_SPAN, "扩写提示词…");
+    return;
+  }
+  if (!p.node && !p.pre && m > 512){
+    p.pre = nid;
+    progPush(Math.min(1, v / m) * PRE_SPAN, "扩写提示词…");
+    return;
+  }
+  // ② 主采样段
+  if (p.node === nid){
+    p.sMax = Math.max(p.sMax, m);
+    p.sVal = Math.max(p.sVal, v);
+    progPush(PRE_SPAN + p.sVal / p.sMax * (SAMPLE_END - PRE_SPAN), `采样 ${p.sVal}/${p.sMax}`);
+    return;
+  }
+  if (!p.node){
+    if (m > 512 && p.pre){ progPush(Math.min(1, v / m) * PRE_SPAN, "扩写提示词…"); return; }
+    p.node = nid;
+    p.sMax = m; p.sVal = v;
+    progPush(PRE_SPAN + p.sVal / p.sMax * (SAMPLE_END - PRE_SPAN), `采样 ${p.sVal}/${p.sMax}`);
+    return;
+  }
+  // ③ 后处理段：采样跑完之后，其它节点的进度（视频合成/编码等）
+  if (p.sVal >= p.sMax){
+    progPush(SAMPLE_END + Math.min(1, v / m) * (99 - SAMPLE_END), "后处理中…");
+  }
+}
 
 function connectComfyWs(){
   const proto = location.protocol === "https:" ? "wss" : "ws";
@@ -458,33 +627,38 @@ function connectComfyWs(){
     try {
       const d = JSON.parse(e.data);
       const t = d.type, data = d.data || {};
+      /* 只跟本次提交的 prompt 走：后端广播不区分任务，别的任务（或别的标签页）的
+         execution_success 会把当前卡片直接顶到 100%。submitted 时锁定 prompt_id。 */
+      const pid = data.prompt_id;
+      if (t === "submitted"){
+        if (runPid === null && pid) runPid = pid;
+        return;
+      }
+      if (runPid && pid && pid !== runPid) return;
       if (t === "progress"){
-        const val = data.value, max = data.max || 1;
-        runProg.started = true;
-        runProg.sampling = Math.min(100, val / max * 100);
-        setProg(runProg.sampling, `采样 ${val}/${max}`);
+        onStepProgress(data.node, data.value || 0, data.max || 1);
       } else if (t === "progress_state"){
         const nodes = data.nodes || {};
-        for (const nid in nodes){
-          const ns = nodes[nid];
-          const v = ns.value || 0, m = ns.max || 1;
-          if (m > 1){
-            runProg.started = true;
-            runProg.sampling = Math.min(100, v / m * 100);
-            setProg(runProg.sampling, `采样 ${v}/${m}`);
-          }
+        // 同一个包里可能同时带扩写/采样/收尾节点：已知节点先处理，保证阶段判断正确
+        const rank = (n) => n === runProg.pre ? 0 : n === runProg.node ? 1 : 2;
+        const ids = Object.keys(nodes).sort((a, b) => rank(a) - rank(b));
+        for (const nid of ids){
+          const ns = nodes[nid] || {};
+          onStepProgress(nid, ns.value || 0, ns.max || 1);
         }
       } else if (t === "executed"){
-        if (runProg.started && runProg.sampling >= 99){
-          setProg(99, "后处理中…");
-        } else if (!runProg.started){
+        if (runProg.sMax > 0 && runProg.sVal >= runProg.sMax){
+          progPush(99, "后处理中…");
+        } else if (runProg.run){
+          setProgLabel(runProg.node ? "采样准备中…" : "准备采样…");
+        } else {
           setProg(0, "加载模型…");
         }
       } else if (t === "execution_success"){
         setProg(100, "完成");
-        runProg = { started: false, sampling: 0 };
+        resetRunProg();
       } else if (t === "execution_start"){
-        runProg = { started: false, sampling: 0 };
+        resetRunProg();
         setProg(0, "排队/加载中…");
       } else if (t === "executing" && data.node === null){
         setProg(100, "完成");
@@ -511,6 +685,8 @@ function nowTaskCard(kind, label, opts){
   opts = opts || {};
   const gridId = kind === "video" ? "v-history-body" : kind === "audio" ? "tts-history-body" : "history-body";
   const grid = $(gridId);
+  resetRunProg();  // 新一轮生成：进度从 0 重新计
+  runPid = null;   // 等本次任务的 submitted 事件来锁定 prompt_id
   grid.querySelector(".tcard.now")?.remove();
   grid.querySelector(".empty")?.remove();
   const dur = opts.duration ? ` · ${opts.duration}s` : "";
@@ -612,29 +788,43 @@ const resultMeta = {};
 const renderedResults = new Set();
 const lastSubmit = { image: "", video: "", audio: "", audioVoice: "" };
 lastSubmit.imageChips = []; lastSubmit.videoChips = [];
+/* 提交时把结构化参数一起记下来，供历史「载入输入框」原样还原（和示例载入同一套落档逻辑） */
+lastSubmit.imageParams = null; lastSubmit.videoParams = null; lastSubmit.audioParams = null;
 function onResult(d){
   if (!d || !d.url || renderedResults.has(d.url)) return;
   renderedResults.add(d.url);
   const kind = d.kind || "video";
+  /* 模式以结果自带的为准：历史卡要能说清这条是文生图还是编辑图片、
+     文生视频还是单图/首尾帧/全能参考，不能靠「当前选中的 tab」推断 */
+  const VMODE_NAME = { text2vid: "文生视频", img2vid: "单图生视频", firstlast: "首尾帧生视频", reference: "全能参考" };
   if (kind === "video"){
-    const label = VMODES[vmode] ? VMODES[vmode].label : "视频";
+    const label = VMODE_NAME[d.mode] || (VMODES[vmode] ? VMODES[vmode].label : "视频");
     const dur = d.duration || $("t2v-dur").value;
-    const meta = { prompt: lastSubmit.video, duration: Number(dur) || 0, modeLabel: "H3 · " + label,
-      chips: [label, t2v_ar === "auto" ? "自动比例" : t2v_ar, t2v_res, dur + "s"] };
+    /* 提示词优先用后端推送的那份：非本页面提交的任务（接口直调/别的标签页）也能落档 */
+    const vPrompt = d.prompt || lastSubmit.video || "";
+    const meta = { prompt: vPrompt, duration: Number(dur) || 0, modeLabel: "H3 · " + label,
+      params: lastSubmit.videoParams || null,
+      chips: [label, t2v_ar === "auto" ? (vmode === "text2vid" ? "默认 16:9" : "跟随参考") : t2v_ar, t2v_res, dur + "s"] };
     stream("v-history-body","video").add(d.url, d.filename, label, meta);
     stageDone("video");
     setBusy($("t2v-go"), false);
   } else if (kind === "image"){
-    const meta = { prompt: lastSubmit.image, modeLabel: (lastSubmit.imageChips && lastSubmit.imageChips[0]) || "图片",
-      chips: lastSubmit.imageChips || [] };
-    stream("history-body","image").add(d.url, d.filename, "图片", meta);
+    const iPrompt = d.prompt || lastSubmit.image || "";
+    const im = d.mode || "文生图";
+    const modelLabel = (lastSubmit.imageChips && lastSubmit.imageChips[0]) ||
+      (d.model === "z-image" ? "Z-Image" : d.model ? "Qwen 2.1 扩写" : "图片");
+    const meta = { prompt: iPrompt, modeLabel: im + " · " + modelLabel,
+      params: lastSubmit.imageParams || null,
+      chips: [im, modelLabel, d.aspect_ratio || t2i_ar, d.resolution || t2i_res] };
+    stream("history-body","image").add(d.url, d.filename, im, meta);
     stageDone("image");
     setBusy($("t2i-go"), false);
   } else if (kind === "audio"){
     const localTag = (d.text && d.text === lastSubmit.audio) ? lastSubmit.audioVoice : "";
     const vtag = localTag || d.voice || "语音";
     const txt = d.text || lastSubmit.audio || "";
-    const meta = { prompt: txt, modeLabel: vtag, chips: [vtag, "WAV"], kind: "audio", voice: vtag };
+    const meta = { prompt: txt, modeLabel: vtag, chips: [vtag, "WAV"], kind: "audio", voice: vtag,
+      params: lastSubmit.audioParams || null };
     stream("tts-history-body","audio").add(d.url, d.filename, vtag, meta);
     stageDone("audio");
     setBusy($("tts-go"), false);
@@ -651,6 +841,74 @@ function openLightbox(url, cap){
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".lightbox").forEach(l => l.remove()); });
 
+/* ── 结果参数还原：历史「载入输入框」按示例那套逻辑把模型/比例/分辨率/时长/模式一起落档 ── */
+const RES_KEYS = ["1K", "1.5K", "2K"];
+const MODE_BY_LABEL = { "文生视频": "text2vid", "单图生视频": "img2vid", "首尾帧生视频": "firstlast", "全能参考": "reference" };
+/* 老记录只有人类可读 chips（"9:16"、"1K"、"10s"、"张数 2"），按文本反解成参数 */
+function guessParamsFromMeta(m){
+  const p = {};
+  for (const raw of (m.chips || [])){
+    const t = String(raw).trim();
+    if (/^\d+:\d+$/.test(t)) p.ar = t;
+    else if (RES_KEYS.includes(t)) p.res = t;
+    else if (/^[\d.]+s$/.test(t)) p.dur = parseFloat(t);
+    else if (/^张数\s*\d+$/.test(t)) p.batch = parseInt(t.replace(/\D/g, ""), 10);
+    else if (t === "跟随原图" || t === "跟随参考" || t === "默认 16:9") p.ar = "auto";
+    else if (/Z[-\s]?Image/i.test(t)) p.model = "z-image";
+    else if (/Qwen.*编辑/.test(t)){ p.model = "qwen2.1"; p.sub = "edit"; }
+    else if (/Qwen/i.test(t)) p.model = "qwen2.1";
+  }
+  const lab = String(m.modeLabel || "");
+  const tail = (lab.includes("·") ? lab.split("·").pop() : lab).trim();
+  if (MODE_BY_LABEL[tail]) p.mode = MODE_BY_LABEL[tail];
+  if (!p.dur && m.duration) p.dur = Number(m.duration);
+  if (!p.sub && /编辑/.test(lab)) p.sub = "edit";
+  return p;
+}
+function tapSeg(boxId, v){
+  if (v == null || v === "") return false;
+  const b = document.querySelector(`#${boxId} [data-v="${v}"]`);
+  if (!b) return false;
+  if (b.getAttribute("aria-pressed") !== "true") b.click();
+  return true;
+}
+/* 把参数落到当前表单，返回做了什么的文字说明（用于 toast） */
+function applyResultParams(m){
+  const p = Object.assign({}, guessParamsFromMeta(m), m.params || {});
+  const out = [];
+  if (m.kind === "video"){
+    if (p.mode && VMODES[p.mode]){
+      const b = document.querySelector(`.subtabs [data-vmode="${p.mode}"]`);
+      if (b){ if (b.getAttribute("aria-selected") !== "true") b.click(); out.push("模式 " + VMODES[p.mode].label); }
+    }
+    if (p.dur){
+      const d = Math.max(4, Math.min(15, Number(p.dur) || 0));
+      if (d){ $("t2v-dur").value = d; out.push("时长 " + d + "s"); }
+    }
+    if (tapSeg("t2v-ar", p.ar)) out.push("比例 " + (p.ar === "auto" ? (p.mode === "text2vid" ? "默认 16:9" : "跟随参考") : p.ar));
+    if (tapSeg("t2v-res", p.res)) out.push("分辨率 " + p.res);
+    return out;
+  }
+  /* 图片：文生图 / 编辑图片 两个子模式分开还原 */
+  const isEdit = p.sub === "edit" || /编辑/.test(String(m.modeLabel || ""));
+  const sb = document.querySelector(`.subtabs [data-sub="${isEdit ? "edit" : "t2i"}"]`);
+  if (sb && sb.getAttribute("aria-selected") !== "true") sb.click();
+  if (isEdit){
+    out.push("编辑图片");
+    if (tapSeg("edit-ar", p.ar)) out.push("比例 " + (p.ar === "auto" ? "跟随原图" : p.ar));
+    if (tapSeg("edit-res", p.res)) out.push("分辨率 " + p.res);
+    return out;
+  }
+  if (p.model){
+    const sel = $("t2i-model");
+    if (sel && sel.value !== p.model) sel.value = p.model;
+    out.push("模型 " + (p.model === "z-image" ? "Z-Image" : "Qwen Image 2.1"));
+  }
+  if (tapSeg("t2i-ar", p.ar)) out.push("比例 " + p.ar);
+  if (tapSeg("t2i-res", p.res)) out.push("分辨率 " + p.res);
+  if (p.batch && tapSeg("t2i-batch", String(p.batch))) out.push("张数 " + p.batch);
+  return out;
+}
 /* ── 结果预览弹窗（图片/视频历史卡共用：大图 + 原始提示词 + 载入/复制）── */
 function fillFromResult(url, quiet){
   const m = resultMeta[url];
@@ -659,30 +917,151 @@ function fillFromResult(url, quiet){
     document.querySelector('.tabs [data-view="tts"]').click();
     const ta = $("tts-text");
     ta.value = m.prompt; ta.focus(); ta.scrollIntoView({ block: "center", behavior: "smooth" });
-    const vname = m.chips && m.chips[0] ? m.chips[0] : "";
-    const hit = voiceLib.all.find(v => v.name === vname);
-    if (hit && ttsMode.cur === "preset") pickVoice(hit.key);
+    const pr = m.params || {};
+    const vname = pr.voiceName || (m.chips && m.chips[0] ? m.chips[0] : "");
+    let hit = pr.voice ? voiceLib.all.find(v => v.key === pr.voice) : null;
+    if (!hit && vname) hit = voiceLib.all.find(v => v.name === vname) || null;
+    if (hit){
+      if (ttsMode.cur !== "preset") document.querySelector('#tts-modes [data-tmode="preset"]').click();
+      pickVoice(hit.key);
+    } else if (pr.tmode === "clone" || vname === "语音克隆"){
+      document.querySelector('#tts-modes [data-tmode="clone"]').click();
+    }
     if (!quiet) toast(hit ? `已载入文字和音色「${hit.name}」，按发送即可复现` : "已载入文字，音色请重新选择或上传");
-    else toast("已载入输入框");
+    else toast(hit ? `已载入输入框：音色「${hit.name}」` : "已载入输入框");
     return;
   }
   if (m.kind === "video"){
     document.querySelector('.tabs [data-view="video"]').click();
+    const applied = applyResultParams(m);
     const ta = $("t2v-prompt");
     ta.value = m.prompt; ta.focus(); ta.scrollIntoView({ block: "center", behavior: "smooth" });
-    if (m.dur) $("t2v-dur").value = m.dur;
-  } else {
-    document.querySelector('.tabs [data-view="image"]').click();
-    const ta = $("t2i-prompt");
-    ta.value = m.prompt; ta.focus(); ta.scrollIntoView({ block: "center", behavior: "smooth" });
+    const brief = applied.length ? applied.join(" · ") : "仅提示词";
+    toast(quiet ? `已载入输入框：${brief}` : `已载入：${brief}，按发送即可复现`);
+    return;
   }
-  if (!quiet) toast("已载入输入框，按发送即可复现");
-  else toast("已载入输入框");
+  document.querySelector('.tabs [data-view="image"]').click();
+  const applied = applyResultParams(m);
+  const editTab = document.querySelector(".subtabs [data-sub='edit']");
+  const isEdit = !!(editTab && editTab.getAttribute("aria-selected") === "true");
+  const ta = $(isEdit ? "edit-prompt" : "t2i-prompt");
+  ta.value = m.prompt; ta.focus(); ta.scrollIntoView({ block: "center", behavior: "smooth" });
+  const brief = applied.length ? applied.join(" · ") : "仅提示词";
+  toast(quiet ? `已载入输入框：${brief}` : `已载入：${brief}，按发送即可复现`);
 }
 function copyResultPrompt(url){
   const m = resultMeta[url];
   if (!m || !m.prompt) return toast("这条没有记录提示词", false);
   navigator.clipboard.writeText(m.prompt).then(() => toast("已复制原文")).catch(() => toast("复制失败", false));
+}
+/* 语音播放器（弹窗内自绘：波形 + 播放键 + 进度 + 时间） */
+function audioPopHTML(){
+  return `<div class="a-pop">
+          <div class="a-bars">${"<span></span>".repeat(11)}</div>
+          <div class="a-row">
+            <button class="a-play" aria-label="播放/暂停"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
+            <div class="a-bar"><i></i></div>
+            <span class="a-t">0:00</span>
+          </div>
+        </div>`;
+}
+function initAudioPop(pop){
+  const ap = pop.querySelector(".a-pop");
+  const au = pop.querySelector("audio");
+  if (!ap || !au) return;
+  const btn = ap.querySelector(".a-play");
+  const bar = ap.querySelector(".a-bar");
+  const fill = bar.querySelector("i");
+  const tEl = ap.querySelector(".a-t");
+  const ICO_P = `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`;
+  const ICO_S = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>`;
+  const fmt = (s) => {
+    s = Math.max(0, Math.floor(s || 0));
+    return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  };
+  const sync = () => {
+    const d = au.duration || 0;
+    fill.style.width = d ? (au.currentTime / d * 100) + "%" : "0%";
+    tEl.textContent = fmt(au.currentTime) + " / " + fmt(d);
+  };
+  au.addEventListener("loadedmetadata", sync);
+  au.addEventListener("timeupdate", sync);
+  au.addEventListener("play", () => { btn.innerHTML = ICO_S; ap.classList.add("playing"); });
+  au.addEventListener("pause", () => { btn.innerHTML = ICO_P; ap.classList.remove("playing"); });
+  au.addEventListener("ended", () => { btn.innerHTML = ICO_P; ap.classList.remove("playing"); sync(); });
+  btn.onclick = () => { if (au.paused) au.play().catch(() => {}); else au.pause(); };
+  bar.addEventListener("click", (e) => {
+    const r = bar.getBoundingClientRect();
+    if (au.duration) au.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * au.duration;
+  });
+  pop._aClose = () => au.pause();
+  au.play().catch(() => {});
+  return au;
+}
+/* 真实波形：把音频解码成每根柱子的峰值（按 url 缓存，第二次播放直接用） */
+const peakCache = new Map();
+async function audioPeaks(url, bars = 56){
+  if (peakCache.has(url)) return peakCache.get(url);
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  try {
+    const r = await fetch(url, { cache: "force-cache" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const buf = await r.arrayBuffer();
+    const ctx = new AC();
+    const audio = await ctx.decodeAudioData(buf);
+    const data = audio.getChannelData(0);
+    const chunk = Math.max(1, Math.floor(data.length / bars));
+    const step = Math.max(1, Math.floor(chunk / 160));
+    const raw = [];
+    for (let i = 0; i < bars; i++){
+      let v0 = 0;
+      const start = i * chunk;
+      for (let j = 0; j < chunk; j += step){
+        const v = data[start + j] || 0;
+        if (Math.abs(v) > Math.abs(v0)) v0 = v;
+      }
+      raw.push(v0);
+    }
+    const top = Math.max(...raw.map(Math.abs)) || 1;
+    const out = raw.map(v => v / top);
+    try { ctx.close(); } catch {}
+    peakCache.set(url, out);
+    return out;
+  } catch { return null; }
+}
+/* 把带符号的峰值画成上下包络的波浪（上沿正峰、下沿负峰） */
+function wavePath(pk, W = 640, H = 28){
+  const n = pk.length;
+  const mid = H / 2;
+  const maxA = H / 2 - 1;
+  const f = (v) => (Math.round(v * 100) / 100).toString();
+  const top = [], bot = [];
+  for (let i = 0; i < n; i++){
+    const x = n > 1 ? (i / (n - 1)) * W : 0;
+    const v = pk[i];
+    const a = Math.abs(v) * maxA;
+    if (v >= 0){ top.push([x, mid - a]); bot.push([x, mid + a * 0.55]); }
+    else { top.push([x, mid - a * 0.55]); bot.push([x, mid + a]); }
+  }
+  /* 上下各走一条直线包络，左端从中线起闭合 */
+  let d = "M 0 " + f(mid);
+  top.forEach(([x, y]) => { d += " L " + f(x) + " " + f(y); });
+  for (let i = bot.length - 1; i >= 0; i--){ d += " L " + f(bot[i][0]) + " " + f(bot[i][1]); }
+  d += " L " + f(W) + " " + f(mid) + " Z";
+  return d;
+}
+function waveHTML(pk){
+  const d = wavePath(pk);
+  return `<svg class="wv-base" viewBox="0 0 640 28" preserveAspectRatio="none"><path d="${d}"/></svg>` +
+         `<svg class="wv-on" viewBox="0 0 640 28" preserveAspectRatio="none"><path d="${d}"/></svg>`;
+}
+function paintWave(wave, ratio){
+  if (!wave) return;
+  const on = wave.querySelector(".wv-on");
+  if (!on) return;
+  const p = Math.max(0, Math.min(1, ratio || 0));
+  on.style.clipPath = `inset(0 ${(100 - p * 100).toFixed(2)}% 0 0)`;
 }
 function openResultPop(url){
   const m = resultMeta[url] || { url, name: url.split("/").pop(), kind: "image" };
@@ -691,10 +1070,11 @@ function openResultPop(url){
   const pop = document.createElement("div");
   pop.className = "ex-dialog";
   const atStr = m.at ? `<span class="tag">${new Date(m.at).toLocaleString("zh-CN", { hour12: false })}</span>` : "";
+  const kindLabel = { video: "视频", image: "图片", audio: "语音" }[m.kind] || "结果";
   const media = isVid
     ? `<video src="${url}" controls autoplay playsinline></video>`
     : isAudio
-      ? `<div class="a-pop"><div class="a-pop-ico"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 12h2m3-7a11 11 0 0 1 0 14m4-17a16 16 0 0 1 0 20m4-23a21 21 0 0 1 0 26"/></svg></div><audio src="${url}" controls autoplay></audio></div>`
+      ? `${audioPopHTML()}<audio src="${url}" preload="auto"></audio>`
       : `<img src="${url}" alt="${esc(m.name || '')}"/>`;
   pop.innerHTML = `
     <div class="box">
@@ -702,31 +1082,37 @@ function openResultPop(url){
       <div class="bd">
         <div class="media">${media}</div>
         <div class="info">
-          <div class="meta">${(m.chips || []).filter(Boolean).map(c => `<span class="tag">${esc(c)}</span>`).join("")}${atStr}</div>
-          <div class="plab">原始提示词</div>
+          <div class="meta"><span class="tag">${esc(kindLabel)}</span>${(m.chips || []).filter(c => c && c !== kindLabel).map(c => `<span class="tag">${esc(c)}</span>`).join("")}${atStr}</div>
+          <div class="plab">原始提示词 · ORIGINAL PROMPT</div>
           ${m.prompt ? `<pre data-no-i18n>${esc(m.prompt)}</pre>` : `<p class="plab" data-i18n-src="（这条没有记录提示词）">（这条没有记录提示词）</p>`}
         </div>
       </div>
       <div class="ft">
-        <button class="btn btn-pri act-fill" ${m.prompt ? "" : "disabled"}>填入输入框</button>
-        <button class="btn act-copy" ${m.prompt ? "" : "disabled"}>复制原文</button>
+        <button class="btn btn-pri act-fill" title="${m.prompt ? "" : "这条记录没有保存提示词"}" ${m.prompt ? "" : "disabled"}>填入输入框</button>
+        <button class="btn act-copy" title="${m.prompt ? "" : "这条记录没有保存提示词"}" ${m.prompt ? "" : "disabled"}>复制原文</button>
         <button class="btn act-dl">下载</button>
       </div>
     </div>`;
-  pop.addEventListener("click", e => { if (e.target === pop) pop.remove(); });
-  pop.querySelector(".x").onclick = () => pop.remove();
-  pop.querySelector(".act-fill").onclick = () => { fillFromResult(url); pop.remove(); };
+  pop.addEventListener("click", e => { if (e.target === pop) closePop(); });
+  pop.querySelector(".x").onclick = () => closePop();
+  const onKey = e => { if (e.key === "Escape") closePop(); };
+  function closePop(){ if (pop._aClose) pop._aClose(); pop.remove(); document.removeEventListener("keydown", onKey); }
+  document.addEventListener("keydown", onKey);
+  pop.querySelector(".act-fill").onclick = () => { fillFromResult(url); closePop(); };
   pop.querySelector(".act-copy").onclick = () => copyResultPrompt(url);
   pop.querySelector(".act-dl").onclick = () => {
     const a = document.createElement("a");
     a.href = url; a.download = m.name; a.click();
   };
   document.body.appendChild(pop);
+  /* 语音弹窗：自绘播放器（波形律动 + 播放键 + 进度 + 时间） */
+  initAudioPop(pop);
   requestAnimationFrame(() => pop.classList.add("on"));
 }
 
 /* ── 页面就绪 ── */
-restoreHistory();
+/* 注意：restoreHistory 依赖后面声明的 HIST_KEY / HIST_MAX（const 有 TDZ），
+   放在这里调用会让 histLoad 抛错被 try 吞掉、历史永远恢复不出来，所以挪到文件末尾。 */
 
 
 /* ── 结果流 ──（streams / resultMeta 已在 part4 声明）── */
@@ -749,28 +1135,52 @@ function histRemove(url){
   histSave(histLoad().filter(x => x.url !== url));
 }
 /* 重建一张历史卡（与 add() 共用渲染逻辑） */
+const HM_EYE = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>`;
+/* 媒体悬停提示：放大预览（不是播放） */
+const HM_ZOOM = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6M11 8.6v4.8M8.6 11h4.8"/></svg>`;
+const ICO_PLAY = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`;
+const ICO_PAUSE = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>`;
+const HM_PEN = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>`;
+const HM_COPY = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+const HM_DL = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`;
+const HM_TRASH = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>`;
 function renderHistCard(grid, info){
   resultMeta[info.url] = info;
-  const at = new Date(info.at).toLocaleString("zh-CN", { hour12: false });
+  const at = new Date(info.at).toLocaleString("zh-CN", {
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hour12: false });
   const dur = info.duration ? ` · ${info.duration}s` : "";
   const kind = info.kind;
   const mode = info.modeLabel || (kind === "video" ? "视频" : kind === "audio" ? "语音" : "图片");
   let media;
-  if (kind === "video") media = `<video src="${info.url}" controls preload="metadata" playsinline></video>
-    <div class="pp"><span><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span></div>`;
-  else if (kind === "audio") media = `<audio src="${info.url}" controls></audio>`;
-  else media = `<img src="${info.url}" alt="${esc(info.name)}" loading="lazy"/>`;
+  /* 悬停快捷按钮：预览 / 载入输入框 / 复制原文（没有提示词的旧结果后两个置灰） */
+  const hm = kind === "audio" ? "" : `
+    <div class="hm">
+      <button class="h-prev" title="放大预览" aria-label="放大预览">${HM_ZOOM}</button>
+      <button class="h-fill" title="${info.prompt ? "载入输入框" : "这条记录没有保存提示词"}" aria-label="载入输入框" ${info.prompt ? "" : "disabled"}>${HM_PEN}</button>
+      <button class="h-copy" title="${info.prompt ? "复制原文" : "这条记录没有保存提示词"}" aria-label="复制原文" ${info.prompt ? "" : "disabled"}>${HM_COPY}</button>
+    </div>`;
+  /* 视频保留原生控制条（可播放），预览走右上角的放大镜按钮 */
+  if (kind === "video") media = `<video src="${info.url}" controls preload="metadata" playsinline></video>${hm}`;
+  else if (kind === "audio") media = `<div class="aud">
+      <button class="aud-play" aria-label="播放" title="试听">${ICO_PLAY}</button>
+      <div class="aud-bar" title="拖动进度"><i></i></div>
+      <div class="aud-wave" aria-hidden="true"></div>
+      <span class="aud-t">0:00</span>
+      <button class="aud-prev" aria-label="放大预览" title="放大预览">${HM_ZOOM}</button>
+    </div><audio src="${info.url}" preload="metadata"></audio>`;
+  else media = `<div class="bgl" style="background-image:url('${esc(info.url)}')"></div><img src="${info.url}" alt="${esc(info.name)}" loading="lazy"/>${hm}`;
   const card = document.createElement("article");
-  card.className = "tcard";
+  card.className = "tcard" + (info.demo ? " demo" : "");
   card.innerHTML = `
-    <div class="thead"><span class="mode" data-src="${esc(mode)}">${esc(mode)}</span><span class="nm" data-src="${esc(info.name)}">${esc(info.name)}</span>
-      <button class="del" title="删除这条记录" aria-label="删除">删除</button></div>
-    <div class="tmeta">${at}${dur}</div>
+    <div class="thead"><span class="nm" data-src="${esc(info.name)}">${esc(info.name)}</span>${info.demo ? `<span class="dm-tag">示例</span>` : ""}</div>
+    <div class="tmeta"><span class="mode" data-src="${esc(mode)}">${esc(mode)}</span>
+      <span class="tsep">·</span><span class="tdate">${at}${dur}</span></div>
     <div class="tmedia${kind === "audio" ? " audio" : ""}">${media}</div>
     <div class="tacts">
-      <button class="act-fill" title="提示词载入输入框" ${info.prompt ? "" : "disabled"}>填入输入框</button>
-      <button class="act-dl" title="下载文件">下载</button>
-      <button class="act-del" title="删除这条记录">删除</button>
+      <button class="act-fill" title="载入输入框" aria-label="载入输入框" ${info.prompt ? "" : "disabled"}>${HM_PEN}</button>
+      <button class="act-dl" title="下载文件" aria-label="下载">${HM_DL}</button>
+      <button class="act-del" title="删除这条记录" aria-label="删除">${HM_TRASH}</button>
     </div>`;
   const url = info.url, name = info.name;
   card.querySelector(".act-dl").addEventListener("click", (e) => {
@@ -786,18 +1196,92 @@ function renderHistCard(grid, info){
     const s = streams[grid.id];
     if (s){ s.n = Math.max(0, s.n - 1); s.sync(); }
   };
-  card.querySelector(".del").addEventListener("click", (e) => { e.stopPropagation(); del(); });
   card.querySelector(".act-del").addEventListener("click", (e) => { e.stopPropagation(); del(); });
-  const vidEl = card.querySelector("video");
-  if (vidEl){
-    vidEl.addEventListener("mouseenter", () => { vidEl.play().catch(() => {}); });
-    vidEl.addEventListener("mouseleave", () => { vidEl.pause(); });
-    vidEl.addEventListener("click", (e) => { e.stopPropagation(); openResultPop(url); });
-  }
-  const audEl = card.querySelector("audio");
-  if (audEl) audEl.addEventListener("click", (e) => { e.stopPropagation(); openResultPop(url); });
+  /* 图片：点击放大预览 */
   const imgEl = card.querySelector("img");
   if (imgEl) imgEl.addEventListener("click", (e) => { e.stopPropagation(); openResultPop(url); });
+  /* 语音卡：自绘播放条（播放/暂停 + 进度 + 时间），点空白处打开预览弹窗 */
+  const audEl = card.querySelector("audio");
+  if (audEl){
+    const box = card.querySelector(".aud");
+    const btn = card.querySelector(".aud-play");
+    const bar = card.querySelector(".aud-bar");
+    const fill = bar ? bar.querySelector("i") : null;
+    const wave = card.querySelector(".aud-wave");
+    const tEl = card.querySelector(".aud-t");
+    const fmt = (s) => {
+      s = Math.max(0, Math.floor(s || 0));
+      return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+    };
+    /* 首次播放时把音频解码成真实波形，之后按进度着色 */
+    let waveAsked = false;
+    const ensureWave = () => {
+      if (waveAsked || !wave) return;
+      waveAsked = true;
+      audioPeaks(url, 110).then(pk => {
+        if (!pk || !pk.length) return;
+        wave.innerHTML = waveHTML(pk);
+        wave.classList.add("ready");
+        if (bar) bar.classList.add("has-wave");
+        paintWave(wave, audEl.duration ? audEl.currentTime / audEl.duration : 0);
+      });
+    };
+    if (btn) btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      ensureWave();
+      if (audEl.paused) audEl.play().catch(() => {}); else audEl.pause();
+    });
+    audEl.addEventListener("play", () => { ensureWave(); if (btn) btn.innerHTML = ICO_PAUSE; });
+    audEl.addEventListener("pause", () => { if (btn) btn.innerHTML = ICO_PLAY; });
+    const syncTime = () => {
+      const d = audEl.duration || 0;
+      const ratio = d ? audEl.currentTime / d : 0;
+      if (fill) fill.style.width = (ratio * 100) + "%";
+      paintWave(wave, ratio);
+      if (tEl) tEl.textContent = fmt(audEl.currentTime) + " / " + fmt(d);
+    };
+    audEl.addEventListener("timeupdate", syncTime);
+    /* 元数据一到就写总时长，避免进度条因文字变宽而跳动 */
+    audEl.addEventListener("loadedmetadata", () => {
+      if (tEl && !audEl.currentTime) tEl.textContent = "0:00 / " + fmt(audEl.duration);
+    });
+    audEl.addEventListener("ended", () => {
+      if (fill) fill.style.width = "0%";
+      if (tEl) tEl.textContent = "0:00";
+      if (btn) btn.innerHTML = ICO_PLAY;
+    });
+    if (bar) bar.style.cursor = "default";
+    /* 卡片里只做试听：进度条不抢点击（要拖进度去预览弹窗），整块媒体都能点开预览 */
+    if (box) box.addEventListener("click", (e) => {
+      if (e.target.closest(".aud-play") || e.target.closest(".aud-prev")) return;
+      e.stopPropagation(); openResultPop(url);
+    });
+    /* 媒体区空白（上下留白、两侧留白）也能点开预览，扩大命中面积 */
+    const mediaBox = card.querySelector(".tmedia");
+    if (mediaBox) mediaBox.addEventListener("click", (e) => {
+      if (e.target.closest(".aud-play") || e.target.closest(".aud-prev")) return;
+      e.stopPropagation(); openResultPop(url);
+    });
+    const prevBtn = card.querySelector(".aud-prev");
+    if (prevBtn) prevBtn.addEventListener("click", (e) => {
+      e.stopPropagation(); openResultPop(url);
+    });
+  }
+  /* 悬停快捷按钮 */
+  const hPrev = card.querySelector(".h-prev");
+  const hFill = card.querySelector(".h-fill");
+  const hCopy = card.querySelector(".h-copy");
+  if (hPrev) hPrev.addEventListener("click", (e) => { e.stopPropagation(); openResultPop(url); });
+  if (hFill) hFill.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (hFill.disabled) return toast("这条没有记录提示词", false);
+    fillFromResult(url, true);
+  });
+  if (hCopy) hCopy.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (hCopy.disabled) return toast("这条没有记录提示词", false);
+    copyResultPrompt(url);
+  });
   grid.prepend(card);
 }
 /* 刷新后重建历史（在 DOM ready 时调用一次） */
@@ -815,8 +1299,40 @@ function restoreHistory(){
     grid.querySelector(".empty")?.remove();
     for (const info of items){ renderHistCard(grid, info); }
     const s = streams[gid];
-    if (s){ s.n = items.length; s.sync(); }
+    /* 计数按 DOM 实际卡片数算，避免把演示卡（.demo）漏掉 */
+    if (s){ s.n = grid.querySelectorAll(".tcard").length; s.sync(); }
   }
+}
+/* ── 预置历史：真机跑出来的几条结果，首次打开就落进本地历史（之后和真实结果一样增删）── */
+async function seedDemoHistory(){
+  try {
+    const r = await fetch("/static/demo-history.json?v=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) return;
+    const list = await r.json();
+    const store = histLoad();
+    const byUrl = new Map(store.map(x => [x.url, x]));
+    let added = 0, patched = 0;
+    for (const d of [...list].reverse()){
+      const had = byUrl.get(d.url);
+      if (had){
+        /* 已有同一条结果但当时没记下提示词（例如接口直调、或旧版本记录）→ 用预置里的补上 */
+        if (!had.prompt && d.prompt){ had.prompt = d.prompt; patched++; }
+        if ((!had.chips || !had.chips.length) && d.chips){ had.chips = d.chips; patched++; }
+        if (!had.modeLabel && d.mode) had.modeLabel = d.mode;
+        continue;
+      }
+      const info = {
+        url: d.url, name: d.name, kind: d.kind, tag: d.kind === "video" ? "视频" : "图片",
+        at: new Date(Date.now() - (d.agoHours || 6) * 3600 * 1000),
+        modeLabel: d.mode, prompt: d.prompt || "", chips: d.chips || [],
+        duration: d.duration || 0, params: null,
+      };
+      store.unshift(info);
+      byUrl.set(d.url, info);
+      added++;
+    }
+    if (added || patched) histSave(store);
+  } catch(e){ console.warn("预置历史加载失败", e); }
 }
 function stream(id, kind){
   if (streams[id]) return streams[id];
@@ -877,6 +1393,7 @@ $("t2i-go").addEventListener("click", async () => {
   const cell = stream("history-body","image").busy("文生图 · " + modelLabel);
   lastSubmit.image = prompt;
   lastSubmit.imageChips = [modelLabel, t2i_ar, t2i_res, "张数 " + t2i_batch];
+  lastSubmit.imageParams = { sub: "t2i", model, ar: t2i_ar, res: t2i_res, batch: t2i_batch };
   try {
     const d = await api("/api/image/text2img", { method:"POST", body: fd });
     cell.remove();
@@ -892,7 +1409,7 @@ const editFiles = [null, null, null];
 document.querySelectorAll("#edit-slots .up-slot").forEach((slot, i) => {
   const drop = slot.querySelector(".drop");
   const inp = slot.querySelector("input[type=file]");
-  drop.addEventListener("click", () => inp.click());
+  drop.addEventListener("click", dropClickHandler(drop, inp));
   drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
   drop.addEventListener("drop", e => {
@@ -903,15 +1420,67 @@ document.querySelectorAll("#edit-slots .up-slot").forEach((slot, i) => {
   inp.addEventListener("change", () => { if (inp.files[0]) setEditFile(i, inp.files[0]); });
 });
 function setEditFile(i, f){
+  if (!f) return clearEditFile(i);
   editFiles[i] = f;
   const slot = document.querySelectorAll("#edit-slots .up-slot")[i];
   const drop = slot.querySelector(".drop");
   drop.classList.add("has");
-  const img = drop.querySelector("img") || document.createElement("img");
+  let img = drop.querySelector("img");
+  if (!img){ img = document.createElement("img"); drop.appendChild(img); }
   img.src = URL.createObjectURL(f);
-  drop.appendChild(img);
+  const inp = slot.querySelector("input[type=file]");
+  ensureDropActs(drop, () => clearEditFile(i), () => inp && inp.click());
   const cap = slot.querySelector(".cap");
   if (cap) cap.textContent = f.name.slice(0, 18);
+}
+function clearEditFile(i){
+  editFiles[i] = null;
+  const slot = document.querySelectorAll("#edit-slots .up-slot")[i];
+  if (!slot) return;
+  const drop = slot.querySelector(".drop");
+  drop.classList.remove("has");
+  drop.querySelector("img")?.remove();
+  drop.querySelector(".dacts")?.remove();
+  drop.querySelector(".unset")?.remove();
+  const inp = slot.querySelector("input[type=file]");
+  if (inp) inp.value = "";
+  const cap = slot.querySelector(".cap");
+  if (cap) cap.textContent = i === 0 ? "MAIN" : "REF " + i + " · 可选";
+}
+/* 上传框右上角工具条：预览 / 替换 / 删除（图片编辑与视频参考图共用） */
+const D_ICO_EYE = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>`;
+const D_ICO_SWAP = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h13m0 0l-3-3m3 3l-3 3"/><path d="M20 16H7m0 0l3 3m-3-3l3-3"/></svg>`;
+const D_ICO_X = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>`;
+function ensureDropActs(drop, onClear, onPick){
+  let bar = drop.querySelector(".dacts");
+  if (bar) return bar;
+  bar = document.createElement("div");
+  bar.className = "dacts";
+  bar.innerHTML = `
+    <button type="button" class="dprev" title="预览" aria-label="预览">${D_ICO_EYE}</button>
+    <button type="button" class="dswap" title="替换成另一张图" aria-label="替换">${D_ICO_SWAP}</button>
+    <button type="button" class="dunset" title="删除这张图" aria-label="删除">${D_ICO_X}</button>`;
+  bar.querySelector(".dprev").addEventListener("click", (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const img = drop.querySelector("img");
+    if (img) openLightbox(img.src);
+  });
+  bar.querySelector(".dswap").addEventListener("click", (e) => {
+    e.preventDefault(); e.stopPropagation(); onPick();
+  });
+  bar.querySelector(".dunset").addEventListener("click", (e) => {
+    e.preventDefault(); e.stopPropagation(); onClear();
+  });
+  drop.appendChild(bar);
+  return bar;
+}
+function dropClickHandler(drop, inp){
+  return (e) => {
+    if (e.target.closest(".dacts")) return;
+    const img = drop.querySelector("img");
+    if (drop.classList.contains("has") && img){ e.stopPropagation(); openLightbox(img.src); return; }
+    inp.click();
+  };
 }
 $("edit-go").addEventListener("click", async () => {
   if (!editFiles[0]) return toast("请先上传主图", false);
@@ -929,7 +1498,8 @@ $("edit-go").addEventListener("click", async () => {
   setBusy(btn, true);
   const cell = stream("history-body","image").busy("编辑图片" + (editFiles[1]||editFiles[2] ? " · 多参考" : ""));
   lastSubmit.image = prompt;
-  lastSubmit.imageChips = ["Qwen 2.1 编辑", edit_ar, edit_res];
+  lastSubmit.imageChips = ["Qwen 2.1 编辑", edit_ar === "auto" ? "跟随原图" : edit_ar, edit_res];
+  lastSubmit.imageParams = { sub: "edit", model: "qwen2.1", ar: edit_ar, res: edit_res };
   try {
     const d = await api("/api/image/img2img", { method:"POST", body: fd });
     cell.remove();
@@ -939,6 +1509,18 @@ $("edit-go").addEventListener("click", async () => {
 
 /* ── 视频 ──（VMODES/vmode 已在 part4 定义）── */
 const vFiles = [null, null, null];
+/* auto 选项按模式换文案：有参考图的模式=跟随参考图，纯文生视频=默认 16:9 */
+function syncArAutoLabel(){
+  const b = document.querySelector('#t2v-ar [data-v="auto"]');
+  if (!b) return;
+  if (vmode === "text2vid"){
+    b.textContent = "默认 16:9";
+    b.title = "纯文生视频：沿用工作流默认的 16:9 画幅（约 1600×900）";
+  } else {
+    b.textContent = "跟随参考";
+    b.title = "按上传的" + (vmode === "firstlast" ? "首帧" : "参考图") + "宽高比出片";
+  }
+}
 document.querySelectorAll("[data-vmode]").forEach(b => {
   b.addEventListener("click", () => {
     vmode = b.dataset.vmode;
@@ -949,12 +1531,18 @@ document.querySelectorAll("[data-vmode]").forEach(b => {
       const cap = $("v-slotcap-" + i);
       if (cap) cap.textContent = i === 0 ? (vmode === "firstlast" ? "首帧" : "参考图") : i === 1 ? (vmode === "firstlast" ? "尾帧" : "参考图") : "参考 3";
     });
+    syncArAutoLabel();
+    syncVSlots();
   });
 });
-VMODES[vmode].slots.forEach(i => {
+syncArAutoLabel();
+syncVSlots();
+/* 三个槽位全部绑定（早前只绑初始模式对应的槽位，文生视频 0 槽位 → 视频上传框根本不响应） */
+[0, 1, 2].forEach(i => {
   const drop = $("v-slot-" + i);
   const inp = $("v-file-" + i);
-  drop.addEventListener("click", () => inp.click());
+  if (!drop || !inp) return;
+  drop.addEventListener("click", dropClickHandler(drop, inp));
   drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
   drop.addEventListener("drop", e => {
@@ -965,20 +1553,90 @@ VMODES[vmode].slots.forEach(i => {
   inp.addEventListener("change", () => { if (inp.files[0]) setVFile(i, inp.files[0]); });
 });
 function setVFile(i, f){
+  if (!f) return clearVFile(i);
   vFiles[i] = f;
   const drop = $("v-slot-" + i);
   drop.classList.add("has");
-  const img = drop.querySelector("img") || document.createElement("img");
+  let img = drop.querySelector("img");
+  if (!img){ img = document.createElement("img"); drop.appendChild(img); }
   img.src = URL.createObjectURL(f);
-  drop.appendChild(img);
+  ensureDropActs(drop, () => clearVFile(i), () => { const el = $("v-file-" + i); if (el) el.click(); });
 }
+function clearVFile(i){
+  vFiles[i] = null;
+  const drop = $("v-slot-" + i);
+  if (!drop) return;
+  drop.classList.remove("has");
+  drop.querySelector("img")?.remove();
+  drop.querySelector(".dacts")?.remove();
+  drop.querySelector(".unset")?.remove();
+  const inp = $("v-file-" + i);
+  if (inp) inp.value = "";
+}
+/* 视频模式决定要几个上传框：文生视频 0 个、单图 1、首尾帧 2、全能参考 3 */
+function syncVSlots(){
+  const need = new Set(VMODES[vmode].slots);
+  document.querySelectorAll("#v-slots .slot").forEach(el => {
+    el.classList.toggle("hide", !need.has(Number(el.dataset.slot)));
+  });
+}
+/* 时长输入：限制 4~15 秒，越界自动纠正 */
+function clampDur(){
+  const el = $("t2v-dur");
+  if (!el) return 8;
+  let v = Math.round(Number(el.value) || 0);
+  if (!v) v = 8;
+  if (v < 4) v = 4;
+  if (v > 15) v = 15;
+  el.value = v;
+  return v;
+}
+if ($("t2v-dur")){
+  $("t2v-dur").addEventListener("change", clampDur);
+  $("t2v-dur").addEventListener("blur", clampDur);
+}
+/* 提示词输入框：随内容长高，到上限后内部滚动 */
+function autoGrowTA(el){
+  if (!el) return;
+  const cs = getComputedStyle(el);
+  const minH = parseFloat(cs.minHeight) || 72;
+  const maxH = Number(el.dataset.maxh) || 420;
+  el.style.height = "auto";
+  const need = el.scrollHeight;
+  el.style.height = Math.max(minH, Math.min(maxH, need)) + "px";
+  el.style.overflowY = need > maxH + 1 ? "auto" : "hidden";
+}
+/* 字数提示：四处输入框统一上限 1200 字 */
+const TA_LIMIT = 1200;
+["t2i-prompt", "edit-prompt", "t2v-prompt", "tts-text"].forEach((id) => {
+  const el = $(id);
+  if (!el) return;
+  const limit = TA_LIMIT;
+  el.dataset.maxh = id === "t2i-prompt" ? "360" : "300";
+  if (limit) el.maxLength = limit;
+  const tip = document.createElement("div");
+  tip.className = "charcount";
+  el.insertAdjacentElement("afterend", tip);
+  const upd = () => {
+    if (limit && el.value.length > limit) el.value = el.value.slice(0, limit);
+    const n = el.value.length;
+    tip.textContent = limit ? `${n} / ${limit}` : `${n} 字`;
+    tip.classList.toggle("over", !!limit && n >= limit);
+  };
+  el.addEventListener("input", () => { autoGrowTA(el); upd(); });
+  el.addEventListener("focus", () => { autoGrowTA(el); upd(); });
+  el.addEventListener("change", () => { autoGrowTA(el); upd(); });
+  autoGrowTA(el);
+  upd();
+});
 $("t2v-go").addEventListener("click", async () => {
   const prompt = $("t2v-prompt").value.trim();
   if (!prompt) return toast("请输入提示词", false);
   const fd = new FormData();
   fd.append("mode", vmode);
   fd.append("prompt", prompt);
-  fd.append("duration", $("t2v-dur").value);
+  const durVal = clampDur();
+  fd.append("duration", String(durVal));
   fd.append("aspect_ratio", t2v_ar);
   fd.append("resolution", t2v_res);
   VMODES[vmode].slots.forEach(i => {
@@ -989,9 +1647,11 @@ $("t2v-go").addEventListener("click", async () => {
   const label = VMODES[vmode].label;
   const cell = stream("v-history-body","video").busy(label);
   lastSubmit.video = prompt;
+  const vDur = durVal;
+  lastSubmit.videoParams = { mode: vmode, ar: t2v_ar, res: t2v_res, dur: vDur };
   try {
     const d = await api("/api/video/generate", { method:"POST", body: fd });
-    onResult({ kind:"video", url:d.url, filename:d.filename, duration:$("t2v-dur").value });
+    onResult({ kind:"video", url:d.url, filename:d.filename, duration:String(durVal) });
   } catch(e){ stageFailed("video", e.message); toast(e.message, false); }
   setBusy(btn, false);
 });
@@ -1004,9 +1664,10 @@ let curVoice = { key: "", name: "" };
 const aexList = [
   { name: "预置音色 · 小宝", voice: "bxf", text: "大家好，我是小宝，欢迎使用本机 AI 工坊。" },
   { name: "预置音色 · 小曹", voice: "cyj", text: "这条语音用预置音色直接生成，点载入可以复现。" },
-  { name: "语音克隆 · 参考音色01", voice: "示例音色01", ref: "示例音色01.wav", text: "这条语音用上传的参考音频克隆音色生成。" },
-  { name: "语音克隆 · 参考音色02", voice: "示例音色02", ref: "示例音色02.wav", text: "上传五到十五秒的干净人声，模型就会照着这个音色念。" },
+  { name: "语音克隆 · 参考音色01", voice: "示例音色01", ref: "示例音色01.wav", refUrl: "/voices/refs/示例音色01.wav", refDur: "4.7s", text: "这条语音用上传的参考音频克隆音色生成。" },
+  { name: "语音克隆 · 参考音色02", voice: "示例音色02", ref: "示例音色02.wav", refUrl: "/voices/refs/示例音色02.wav", refDur: "10.1s", text: "上传五到十五秒的干净人声，模型就会照着这个音色念。" },
 ];
+
 async function loadVoices(){
   const box = $("vp-grid");
   if (!box) return;
@@ -1022,16 +1683,25 @@ function renderVoiceGrid(){
   const box = $("vp-grid");
   if (!box) return;
   const q = ($("vp-search").value || "").trim().toLowerCase();
-  const list = voiceLib.all.filter(v => !q || v.name.toLowerCase().includes(q) || v.key.toLowerCase().includes(q));
+  const all = voiceLib.all;
+  const list = all.filter(v => !q || v.name.toLowerCase().includes(q) || v.key.toLowerCase().includes(q)
+    || (v.desc || "").toLowerCase().includes(q) || (v.group || "").includes(q));
   const cnt = $("vp-cnt");
-  if (cnt) cnt.textContent = q ? `${list.length} / ${voiceLib.all.length}` : String(voiceLib.all.length);
+  if (cnt) cnt.textContent = q ? `${list.length} / ${all.length}` : String(all.length);
   if (!list.length){ box.innerHTML = `<div class="vp-empty">没有匹配的音色</div>`; return; }
-  box.innerHTML = list.map(v =>
+  /* 分区渲染：普通人物 / 主播人物 / 特殊人物（顺序以后端返回为准） */
+  const groups = [];
+  list.forEach(v => { if (!groups.includes(v.group || "")) groups.push(v.group || ""); });
+  const card = (v) =>
     `<button class="vp-item${curVoice.key === v.key ? " on" : ""}" data-k="${esc(v.key)}" title="试听">
-       ${esc(v.name)}<small>${esc(v.key)}</small>
+       ${esc(v.name)}<small>${esc(v.key)}${v.desc ? " · " + esc(v.desc) : ""}</small>
        <span class="vp-play" title="试听"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
-     </button>`
-  ).join("");
+     </button>`;
+  box.innerHTML = groups.map(g => {
+    const items = list.filter(v => (v.group || "") === g);
+    const head = g ? `<div class="vp-group"><span>${esc(g)}</span><em>${items.length}</em></div>` : "";
+    return head + items.map(card).join("");
+  }).join("");
   box.querySelectorAll(".vp-item").forEach(b => b.addEventListener("click", (e) => {
     const play = e.target.closest(".vp-play");
     if (play){
@@ -1042,17 +1712,54 @@ function renderVoiceGrid(){
     pickVoice(b.dataset.k);
   }));
 }
-let voicePreviewEl = null;
+/* 统一试听管理器：同一时间只响一个；再点当前播放的按钮即暂停 */
+const preview = { el: null, btn: null };
+const ICON_PLAY = `<path d="M8 5v14l11-7z"/>`;
+const ICON_PAUSE = `<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>`;
+/* 只换图标、不动按钮里的其它内容：音色卡片的图标在内部 .vp-play 上，不能直接写按钮 */
+function setPlayIcon(btn, playing){
+  if (!btn) return;
+  const ic = btn.querySelector(".vp-play") || btn;
+  const old = ic.querySelector("svg");
+  const w = (old && old.getAttribute("width")) || "11";
+  ic.innerHTML = `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="currentColor">${playing ? ICON_PAUSE : ICON_PLAY}</svg>`;
+}
+function stopPreview(){
+  if (preview.el){ try { preview.el.pause(); } catch {} preview.el = null; }
+  if (preview.btn){
+    preview.btn.classList.remove("playing", "on");
+    setPlayIcon(preview.btn, false);
+    preview.btn = null;
+  }
+}
+function togglePreview(url, btn, activeCls){
+  const cls = activeCls || "playing";
+  /* 正在播的就是这个按钮 → 暂停 */
+  if (preview.el && preview.btn === btn){
+    preview.el.pause();
+    preview.el = null;
+    btn.classList.remove(cls);
+    setPlayIcon(btn, false);
+    preview.btn = null;
+    return;
+  }
+  stopPreview();
+  const a = new Audio(url);
+  preview.el = a; preview.btn = btn;
+  btn.classList.add(cls);
+  setPlayIcon(btn, true);
+  const off = () => {
+    btn.classList.remove(cls);
+    setPlayIcon(btn, false);
+    if (preview.btn === btn){ preview.el = null; preview.btn = null; }
+  };
+  a.onended = off; a.onerror = off;
+  a.play().catch(off);
+}
 function previewVoice(key, btn){
-  if (voicePreviewEl){ voicePreviewEl.pause(); voicePreviewEl = null; }
   const v = voiceLib.all.find(x => x.key === key);
   if (!v || !v.url) return;
-  const a = new Audio(v.url);
-  voicePreviewEl = a;
-  btn.classList.add("playing");
-  a.onended = () => { btn.classList.remove("playing"); voicePreviewEl = null; };
-  a.onerror = () => { btn.classList.remove("playing"); voicePreviewEl = null; };
-  a.play().catch(() => { btn.classList.remove("playing"); voicePreviewEl = null; });
+  togglePreview(v.url, btn, "playing");
 }
 function pickVoice(key){
   const v = voiceLib.all.find(x => x.key === key);
@@ -1082,9 +1789,42 @@ function pickVoice(key){
   }
 })();
 let ttsRefFile = null;
+/* 参考音频 chip：选一次即可，再点就是替换；旁边有试听和删除 */
+function setTtsRef(file){
+  ttsRefFile = file || null;
+  const nameEl = $("tts-ref-name");
+  const playB = $("tts-ref-play");
+  const clearB = $("tts-ref-clear");
+  const chip = $("tts-clone-chip");
+  stopPreview();
+  if (!ttsRefFile){
+    if (nameEl) nameEl.textContent = "选择参考音频";
+    if (chip) chip.classList.remove("has");
+    if (playB) playB.hidden = true;
+    if (clearB) clearB.hidden = true;
+    const ref = $("tts-ref");
+    if (ref) ref.value = "";
+    return;
+  }
+  if (nameEl) nameEl.textContent = ttsRefFile.name.length > 16 ? ttsRefFile.name.slice(0, 15) + "…" : ttsRefFile.name;
+  if (chip) chip.classList.add("has");
+  if (playB) playB.hidden = false;
+  if (clearB) clearB.hidden = false;
+}
 (function(){
   const ref = $("tts-ref");
-  if (ref) ref.addEventListener("change", () => { ttsRefFile = ref.files[0] || null; });
+  const playB = $("tts-ref-play");
+  const clearB = $("tts-ref-clear");
+  /* label 原生关联 input，点击即弹出文件选择，无需 JS 转发 */
+  if (ref) ref.addEventListener("change", () => { if (ref.files[0]) setTtsRef(ref.files[0]); });
+  if (playB) playB.addEventListener("click", (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (!ttsRefFile) return;
+    togglePreview(URL.createObjectURL(ttsRefFile), playB, "on");
+  });
+  if (clearB) clearB.addEventListener("click", (e) => {
+    e.preventDefault(); e.stopPropagation(); setTtsRef(null);
+  });
 })();
 document.querySelectorAll("#tts-modes [data-tmode]").forEach(b => {
   b.addEventListener("click", () => {
@@ -1116,6 +1856,8 @@ $("tts-go").addEventListener("click", async () => {
   stream("tts-history-body","audio").busy("语音 · " + (ttsMode.cur === "preset" ? curVoice.name : "语音克隆"));
   lastSubmit.audio = text;
   lastSubmit.audioVoice = ttsMode.cur === "preset" ? curVoice.name : "语音克隆";
+  lastSubmit.audioParams = { tmode: ttsMode.cur, voice: curVoice.key, voiceName: curVoice.name,
+    emotion: $("tts-emo").value || "" };
   try {
     await api("/api/tts", { method: "POST", body: fd });
   } catch(e){ stageFailed("audio", e.message); toast(e.message, false); }
@@ -1129,32 +1871,117 @@ function renderAudioExamples(){
   const cnt = $("aex-cnt");
   if (cnt) cnt.textContent = aexList.length;
   grid.innerHTML = aexList.map((x, i) => `
-    <div class="aex-card" data-i="${i}">
+    <div class="aex-card" data-i="${i}" title="点开预览">
       <span class="aex-badge" title="${x.ref ? "克隆" : "预置"}">${x.ref ? "克隆" : "预置"}</span>
       <div class="bd">
         <div class="tt">${esc(x.name)}</div>
         <div class="tx">${esc(x.text)}</div>
+        ${x.refUrl ? `<div class="aex-ref">
+          <button class="aex-play" data-play="${i}" title="试听参考音频" aria-label="试听参考音频">
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          </button>
+          <span class="file" title="${esc(x.ref)}">${esc(x.ref)}</span>
+          <span class="dur">${esc(x.refDur || "")}</span>
+        </div>` : ""}
       </div>
       <button class="use2" data-use="${i}">载入</button>
     </div>`).join("");
-  grid.querySelectorAll(".use2").forEach(b => b.addEventListener("click", () => {
-    const x = aexList[+b.dataset.use];
-    document.querySelector('.tabs [data-view="tts"]').click();
-    const ta = $("tts-text");
-    ta.value = x.text; ta.focus();
-    if (x.voice){
-      if (x.ref){
-        document.querySelector('#tts-modes [data-tmode="clone"]').click();
-        toast("已载入文字，参考音频请重新选择");
-      } else {
-        document.querySelector('#tts-modes [data-tmode="preset"]').click();
-        const v = voiceLib.all.find(v => v.key === x.voice);
-        if (v) pickVoice(v.key);
-        else toast("音色库未加载完成，请重新选择音色", false);
-      }
-    }
-    if (!x.ref) toast("已载入文字和音色，按发送即可复现");
+  /* 试听示例自带的参考音频：再点当前按钮即暂停（同一时间只响一个） */
+  grid.querySelectorAll(".aex-play").forEach(b => b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const x = aexList[+b.dataset.play];
+    if (!x || !x.refUrl) return;
+    togglePreview(encodeURI(x.refUrl), b, "on");
   }));
+  grid.querySelectorAll(".aex-card").forEach(card => card.addEventListener("click", (e) => {
+    if (e.target.closest(".aex-play") || e.target.closest(".use2")) return;
+    openAudioExDialog(+card.dataset.i);
+  }));
+  grid.querySelectorAll(".use2").forEach(b => b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    useAudioExample(+b.dataset.use);
+  }));
+}
+/* 载入某个语音示例：文字 + 音色（或参考音频）一起填回输入区 */
+function useAudioExample(i){
+  const x = aexList[i];
+  if (!x) return;
+  document.querySelector('.tabs [data-view="tts"]').click();
+  const ta = $("tts-text");
+  ta.value = x.text; ta.focus();
+  if (x.voice){
+    if (x.ref){
+      document.querySelector('#tts-modes [data-tmode="clone"]').click();
+      if (x.refUrl) loadExampleRef(x);
+      else toast("已载入文字，参考音频请重新选择");
+    } else {
+      document.querySelector('#tts-modes [data-tmode="preset"]').click();
+      const v = voiceLib.all.find(o => o.key === x.voice);
+      if (v) pickVoice(v.key);
+      else toast("音色库未加载完成，请重新选择音色", false);
+    }
+  }
+  if (!x.ref) toast("已载入文字和音色，按发送即可复现");
+}
+/* 语音示例预览弹窗：左侧波形播放器，右侧台词，底部一键载入 */
+function openAudioExDialog(i){
+  const x = aexList[i];
+  if (!x) return;
+  closeExDialog();
+  const v = x.voice ? voiceLib.all.find(o => o.key === x.voice) : null;
+  const src = x.refUrl ? encodeURI(x.refUrl) : (v && v.url ? v.url : "");
+  const kind = x.ref ? "语音克隆" : "预置音色";
+  const d = document.createElement("div");
+  d.className = "ex-dialog";
+  d.innerHTML = `
+    <div class="box">
+      <div class="hd"><h3>${esc(x.name)}</h3><button class="x" aria-label="关闭">✕</button></div>
+      <div class="bd">
+        <div class="media">${src ? `${audioPopHTML()}<audio src="${src}" preload="auto"></audio>` : `<span style="color:var(--ink-3);font-size:12.5px">这条示例没有可试听的音频</span>`}</div>
+        <div class="info">
+          <div class="meta">
+            <span class="tag">${kind}</span>
+            ${x.voice ? `<span class="tag">${esc(x.voice)}</span>` : ""}
+            ${x.refDur ? `<span class="tag">参考 ${esc(x.refDur)}</span>` : ""}
+            ${x.ref ? `<span class="tag">参考音频</span>` : ""}
+          </div>
+          <div class="plab">示例台词 · SCRIPT</div>
+          <pre data-no-i18n>${esc(x.text)}</pre>
+          ${x.ref ? `<div class="plab">参考音频 · REFERENCE</div>
+          <div class="aex-ref" style="margin-top:6px">
+            <span class="file" title="${esc(x.ref)}">${esc(x.ref)}</span>
+            <span class="dur">${esc(x.refDur || "")}</span>
+          </div>` : ""}
+        </div>
+      </div>
+      <div class="ft">
+        <button class="btn btn-pri" id="axd-use">载入并合成</button>
+        <button class="btn" id="axd-copy">复制台词</button>
+      </div>
+    </div>`;
+  const close = () => { if (d._aClose) d._aClose(); closeExDialog(); };
+  d.querySelector(".x").onclick = close;
+  d.addEventListener("click", (e) => { if (e.target === d) close(); });
+  d.querySelector("#axd-use").onclick = () => { close(); useAudioExample(i); };
+  d.querySelector("#axd-copy").onclick = () => {
+    navigator.clipboard.writeText(x.text).then(() => toast("已复制台词")).catch(() => toast("复制失败", false));
+  };
+  document.body.appendChild(d);
+  exDialog = d;
+  initAudioPop(d);
+  requestAnimationFrame(() => d.classList.add("on"));
+}
+/* 把示例自带的参考音频取成 File，直接填进语音克隆的上传位（和手动上传等效） */
+async function loadExampleRef(x){
+  try {
+    const r = await fetch(encodeURI(x.refUrl), { cache: "force-cache" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const blob = await r.blob();
+    setTtsRef(new File([blob], x.ref, { type: blob.type || "audio/wav" }));
+    toast("已载入文字和示例参考音频，按发送即可复现");
+  } catch(e){
+    toast("参考音频加载失败：" + e.message, false);
+  }
 }
 renderAudioExamples();
 
@@ -1294,3 +2121,9 @@ loadVoices();
 
 /* ── i18n：放在最后初始化，确保首屏 DOM 已就绪；之后新增节点由 observer 接管 ── */
 initI18n();
+
+/* 刷新后重建历史（此时 HIST_KEY 等常量已初始化）
+   先铺演示示例再恢复真实历史：真实结果走 prepend，会自然排在示例上方 */
+const bootHistory = () => seedDemoHistory().catch(() => {}).finally(restoreHistory);
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootHistory);
+else bootHistory();

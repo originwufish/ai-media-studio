@@ -39,7 +39,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             req = urllib.request.Request(BACKEND + path, data=data)
             if ctype:
                 req.add_header("Content-Type", ctype)
-            with urllib.request.urlopen(req, timeout=600) as r:
+            with urllib.request.urlopen(req, timeout=1900) as r:
                 body = r.read()
                 self.send_response(r.status)
                 for k, v in r.headers.items():
@@ -87,7 +87,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
 
 
-socketserver.TCPServer.allow_reuse_address = True
-with socketserver.TCPServer(("127.0.0.1", args.port), Handler) as s:
+class ThreadedServer(socketserver.ThreadingTCPServer):
+    """多线程：一个慢请求（视频生成等长转发）不再冻结整站。"""
+    allow_reuse_address = True
+    daemon_threads = True
+
+with ThreadedServer(("127.0.0.1", args.port), Handler) as s:
     print(f"serving http://127.0.0.1:{args.port}/  (backend {BACKEND})")
     s.serve_forever()

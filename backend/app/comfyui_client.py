@@ -121,6 +121,11 @@ class ComfyUIClient:
                         data = msg.get("data", {})
                         pid = data.get("prompt_id", "")
 
+                        # 只转发本 prompt 的事件：ComfyUI 的 WS 是全局的，别的任务
+                        # （例如另一个标签页/上一轮残留）的事件会把前端进度条顶到 100%
+                        if pid and pid != prompt_id:
+                            continue
+
                         # 转发进度相关事件（progress_state/progress/executed 等）
                         if on_event and msg_type in (
                             "progress", "progress_state", "executed",
@@ -132,9 +137,6 @@ class ComfyUIClient:
                                     await ret
                             except Exception:
                                 pass
-
-                        if pid and pid != prompt_id:
-                            continue
 
                         if msg_type == "executed" and on_executed:
                             try:
@@ -330,6 +332,12 @@ class ComfyUIClient:
             self.apply_overrides(workflow, overrides)
 
         prompt_id = await self.submit(workflow)
+        # 入队成功即广播 submitted（含 prompt_id）：前端据此认领本次任务、过滤进度事件
+        if on_event:
+            try:
+                on_event({"type": "submitted", "data": {"prompt_id": prompt_id}})
+            except Exception:
+                pass
         history = await self.wait_for_completion(
             prompt_id, timeout, on_event=on_event, on_executed=on_executed)
         output_info = self.extract_output(history)

@@ -20,9 +20,12 @@ Docker 一键拉起的本地 AI 音视频生成工作台。
 └──────────────────────────────────────────────────────────────────┘
 """
 import asyncio
+import io
 import json
+import math
 import os
 import re
+import time
 import uuid
 import aiofiles
 
@@ -280,6 +283,71 @@ def resolve_size(aspect: str, res: str, width: int = 0, height: int = 0):
     return w, h
 
 
+def image_size(data: bytes) -> tuple[int, int] | None:
+    """读图片像素尺寸（Pillow 可用时用它，失败则退回文件头解析）。"""
+    try:
+        from PIL import Image
+        with Image.open(io.BytesIO(data)) as im:
+            return im.size
+    except Exception:
+        pass
+    # 兜底：PNG / JPEG 文件头
+    try:
+        if data[:8] == b"\x89PNG\r\n\x1a\n":
+            return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+        if data[:2] == b"\xff\xd8":
+            i = 2
+            while i < len(data) - 9:
+                if data[i] != 0xFF:
+                    i += 1
+                    continue
+                m = data[i + 1]
+                if m in (0xC0, 0xC1, 0xC2):
+                    h = int.from_bytes(data[i + 5:i + 7], "big")
+                    w = int.from_bytes(data[i + 7:i + 9], "big")
+                    return w, h
+                if m in (0xD8, 0xD9) or 0xD0 <= m <= 0xD7:
+                    i += 2
+                    continue
+                i += 2 + int.from_bytes(data[i + 2:i + 4], "big")
+    except Exception:
+        pass
+    return None
+
+
+def fit_to_pixels(w: int, h: int, budget: float) -> tuple[int, int]:
+    """按原图宽高比等比缩放到约 budget 个像素，长宽对齐 8 的倍数。"""
+    if w <= 0 or h <= 0:
+        return 1024, 1024
+    scale = math.sqrt(max(budget, 1) / float(w * h))
+    nw = max(64, int(w * scale) // 8 * 8)
+    nh = max(64, int(h * scale) // 8 * 8)
+    return nw, nh
+
+
+# 视频 ResolutionSelector 只认这几个固定选项
+VIDEO_RATIO_LABELS = {
+    "1:1 (Square)": 1.0,
+    "2:3 (Portrait Photo)": 2 / 3,
+    "3:2 (Photo)": 1.5,
+    "3:4 (Portrait Standard)": 0.75,
+    "4:3 (Standard)": 4 / 3,
+    "9:16 (Portrait Widescreen)": 9 / 16,
+    "16:9 (Widescreen)": 16 / 9,
+    "21:9 (Ultrawide)": 21 / 9,
+}
+
+
+def pick_video_ratio(w: int, h: int) -> tuple[str, float]:
+    """按参考图宽高比挑最接近的预设画幅，并给出建议 megapixels（1~1.5）。"""
+    if w <= 0 or h <= 0:
+        return "16:9 (Widescreen)", 1.5
+    r = w / h
+    label = min(VIDEO_RATIO_LABELS.items(), key=lambda kv: abs(math.log(kv[1] / r)))[0]
+    mp = round(min(1.5, max(1.0, w * h / 1_000_000.0)), 1)
+    return label, mp
+
+
 # ═══════════════════════════════════════════════════════════════════
 # 配置 API
 # ═══════════════════════════════════════════════════════════════════
@@ -415,7 +483,7 @@ async def progress_ws(ws: WebSocket):
 def _broadcast_progress(msg: dict):
     """把单个 ComfyUI WS 事件广播给所有前端客户端（同步调用，用于 on_event 回调）。"""
     t = msg.get("type")
-    if t not in ("progress", "progress_state", "executed",
+    if t not in ("submitted", "progress", "progress_state", "executed",
                  "execution_start", "executing", "execution_success"):
         return
     payload = json.dumps({"type": t, "data": msg.get("data")})
@@ -498,7 +566,8 @@ async def text2image(
             timeout=610,
         )
         fname = await save_to_output(result.pop("data"), "img", ".png")
-        _broadcast_result("image", f"/output/{fname}", fname)
+        _broadcast_result("image", f"/output/{fname}", fname, prompt=prompt, mode="文生图",
+                          model=model, aspect_ratio=aspect_ratio, resolution=resolution)
         return {"filename": fname, "url": f"/output/{fname}"}
     except Exception as e:
         raise HTTPException(500, f"图片生成失败: {e}")
@@ -529,6 +598,12 @@ async def img2img(
     uploaded_name = await comfy.upload_image(input_fname, img_data)
 
     w, h = resolve_size(aspect_ratio, resolution, width, height)
+    # 「跟随原图」：auto 时按上传主图的宽高比出图，像素预算对齐分辨率档（1K≈1MP / 1.5K≈1.6MP / 2K≈2MP）
+    if aspect_ratio == "auto" and width <= 0:
+        sz = image_size(img_data)
+        if sz:
+            budget = (1024 * RESOLUTIONS.get(resolution, 1.0)) ** 2
+            w, h = fit_to_pixels(sz[0], sz[1], budget)
     params = {
         "prompt": prompt or "enhance",
         "image": uploaded_name,
@@ -559,7 +634,8 @@ async def img2img(
             timeout=610,
         )
         fname = await save_to_output(result.pop("data"), "edit", ".png")
-        _broadcast_result("image", f"/output/{fname}", fname)
+        _broadcast_result("image", f"/output/{fname}", fname, prompt=prompt, mode="编辑图片",
+                          aspect_ratio=aspect_ratio, resolution=resolution)
         return {"filename": fname, "url": f"/output/{fname}"}
     except Exception as e:
         raise HTTPException(500, f"图片编辑失败: {e}")
@@ -618,19 +694,38 @@ async def video_generate(
         params["megapixels"] = mp
 
     # 按模式上传参考图
+    first_img = b""
     for i, slot in enumerate(["image_0", "image_1", "image_2"]):
         f = [file_0, file_1, file_2][i]
         if f is not None and f.filename:
             img_data = await f.read()
             if not img_data:
                 continue
+            if not first_img:
+                first_img = img_data
             input_fname = f"input_{uuid.uuid4().hex[:8]}.png"
             async with aiofiles.open(os.path.join(INPUT_DIR, input_fname), "wb") as af:
                 await af.write(img_data)
             uploaded_name = await comfy.upload_image(input_fname, img_data)
             params[slot] = uploaded_name
 
+    # 「跟随参考」：auto 且有参考图时，按第一张图的宽高比挑最接近的预设画幅
+    if aspect_ratio == "auto" and first_img:
+        sz = image_size(first_img)
+        if sz:
+            label, mp = pick_video_ratio(sz[0], sz[1])
+            params["aspect_ratio"] = label
+            params["megapixels"] = mp
+    # 纯文生视频且 auto：不动，沿用 workflow 里 ResolutionSelector 的默认值（16:9 / 1.5MP）
+
     overrides = build_overrides(wf_cfg["nodes"], params)
+    # 该 workflow 的宽高计算节点 433/434 形如
+    #   round(max(b, a * int(b <= 0)) / 32) * 32
+    # 其中 b 来自硬编码的 431/432（1580 / 890），只有 b<=0 时才会用 a（ResolutionSelector 105 的输出）。
+    # 所以想让 105 的比例真正生效，必须把 431/432 置 0，否则画幅永远是 1568×896。
+    if params.get("aspect_ratio"):
+        overrides["431.value"] = 0
+        overrides["432.value"] = 0
     prefix = _get_wf_input(wf_cfg["file"], "387", "filename_prefix", "H3_Ref2VA")
     # WS executed 事件实时捕获的视频信息（参考 api_think_1.py：不依赖 history）
     executed_video = {}
@@ -644,35 +739,55 @@ async def video_generate(
                 return items[0]  # 必须 return，wait_for_completion 靠它记 exec_done
         return None
 
+    gen_err_msg = ""
+    out = b""
     try:
-        result = await asyncio.wait_for(
-            comfy.generate(
-                wf_cfg["file"], overrides=overrides, timeout=1800,
-                on_event=_broadcast_progress, on_executed=_on_executed,
-            ),
-            timeout=1810,
-        )
-        out = result.pop("data")
-        # 兜底链（参考 api_think_1.py 的 video 输出策略）：
-        # 1) WS executed 实时捕获到的 mp4
-        # 2) 最近 history 里按 filename_prefix 找的 mp4
-        # 3) 都没有 → 返回拿到的（可能是 PNG 兜底图，前端按图片渲染）
-        # 注意：这里只判断"是不是视频字节"，不要用 str 扩展名跟 bytes 比
+        try:
+            result = await asyncio.wait_for(
+                comfy.generate(
+                    wf_cfg["file"], overrides=overrides, timeout=1800,
+                    on_event=_broadcast_progress, on_executed=_on_executed,
+                ),
+                timeout=1810,
+            )
+            out = result.pop("data")
+        except Exception as gen_err:
+            # 生成链路报错但 ComfyUI 侧任务可能实际已完成（mp4 写盘滞后、
+            # history 偶发缺输出）：不直接 500，交给下面的轮询兜底取文件
+            gen_err_msg = str(gen_err)
+
+        # 参考 api_think_1.py：视频结果不信任单点时刻，轮询到真 mp4 可读为止
         if not _is_video_bytes(out):
+            # 1) WS executed 实时捕获到的 mp4，重试到可读
             if executed_video.get("filename"):
-                out = await comfy.fetch_file(
-                    executed_video["filename"],
-                    executed_video.get("subfolder", ""),
-                    executed_video.get("type", "output"),
+                for _ in range(6):
+                    try:
+                        cand = await comfy.fetch_file(
+                            executed_video["filename"],
+                            executed_video.get("subfolder", ""),
+                            executed_video.get("type", "output"),
+                        )
+                        if _is_video_bytes(cand):
+                            out = cand
+                            break
+                    except Exception:
+                        pass
+                    await asyncio.sleep(3)
+            # 2) 轮询最近 history 等带前缀的 mp4 出现且可读
+            if not _is_video_bytes(out):
+                out = await _poll_video_from_history(prefix, timeout_sec=120) or b""
+            if not _is_video_bytes(out):
+                raise HTTPException(
+                    500,
+                    f"视频生成失败：拿不到视频文件（{gen_err_msg or 'ComfyUI 未产出 mp4'}）",
                 )
-            else:
-                fb = await _find_recent_video(prefix)
-                if fb:
-                    out = fb
         fname = await save_to_output(out, f"vid_{mode}", ".mp4")
         url = f"/output/{fname}"
-        _broadcast_result("video", url, fname, mode=mode, duration=duration)
+        _broadcast_result("video", url, fname, mode=mode, duration=duration, prompt=prompt,
+                          aspect_ratio=aspect_ratio, resolution=resolution)
         return {"filename": fname, "url": url}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(500, f"视频生成失败: {e}")
 
@@ -698,6 +813,40 @@ def _is_video_bytes(data) -> bool:
         or head[:4] == b"\x1a\x45\xdf\xa3"  # webm / mkv
         or head[:4] == b"RIFF"          # avi
     )
+
+
+async def _poll_video_from_history(prefix: str, timeout_sec: int = 120, interval: float = 5.0) -> bytes | None:
+    """轮询最近 history，等带指定前缀的 mp4 出现且 /view 可读（参考 api_think_1.py
+    的 _get_video_output 轮询思路，适配远端 ComfyUI：用 /view 代替本地磁盘校验）。"""
+    t0 = time.time()
+    while time.time() - t0 < timeout_sec:
+        try:
+            hist = await comfy.get_history_recent(10)
+            for pdata in hist.values():
+                for node_out in (pdata.get("outputs") or {}).values():
+                    for key in ("videos", "gifs", "animated", "motion"):
+                        for item in node_out.get(key) or []:
+                            name = str(item.get("filename", ""))
+                            if item.get("type") == "temp" or name.startswith("ComfyUI_temp_"):
+                                continue
+                            if not name.lower().endswith((".mp4", ".webm", ".mov", ".mkv")):
+                                continue
+                            if not name.startswith(prefix):
+                                continue
+                            try:
+                                data = await comfy.fetch_file(
+                                    name,
+                                    item.get("subfolder", ""),
+                                    item.get("type", "output"),
+                                )
+                                if data and _is_video_bytes(data):
+                                    return data
+                            except Exception:
+                                pass
+        except Exception:
+            pass
+        await asyncio.sleep(interval)
+    return None
 
 
 async def _find_recent_video(prefix: str, max_items: int = 10) -> bytes | None:
@@ -769,17 +918,29 @@ _AUDIO_EXTS = (".wav", ".mp3", ".m4a", ".flac", ".ogg")
 
 
 def _voice_catalog():
-    """扫描 backend/voices/spk/，结合 voices.json 里的显示名，返回音色清单。
+    """扫描 backend/voices/spk/，结合 voices.json 里的显示名与分组，返回音色清单。
 
-    返回 [{key, name, file, url, ext}]，按 name 排序。voices.json 里改名即可调整中文叫法。
+    返回 [{key, name, desc, group, file, url, ext}]。分组顺序见 voices.json 的「分组顺序」。
     """
-    names = {}
+    names, descs, group_of, group_order = {}, {}, {}, []
     vj = os.path.join(config.VOICES_DIR, "voices.json")
     if os.path.isfile(vj):
         try:
             with open(vj, encoding="utf-8") as f:
                 data = json.load(f)
             names = {k: v for k, v in (data.get("音色") or {}).items() if isinstance(v, str)}
+            descs = {k: v for k, v in (data.get("主播描述") or {}).items() if isinstance(v, str)}
+            group_order = [g for g in (data.get("分组顺序") or []) if isinstance(g, str)]
+            groups = data.get("分组") or {}
+            # 分组里登记过的音色 → 所属分组；顺序也按登记顺序保留
+            for gname, keys in groups.items():
+                if not isinstance(keys, list):
+                    continue
+                if gname not in group_order:
+                    group_order.append(gname)
+                for k in keys:
+                    if isinstance(k, str):
+                        group_of[k] = gname
         except Exception as e:
             print(f"[voices] 读取 voices.json 失败: {e}", flush=True)
 
@@ -793,15 +954,34 @@ def _voice_catalog():
             out.append({
                 "key": base,
                 "name": names.get(base) or base,
+                "desc": descs.get(base) or "",
+                "group": group_of.get(base) or "",
                 "file": f"spk/{fn}",
                 "url": f"/voices/spk/{fn}",
                 "ext": ext.lower().lstrip("."),
             })
 
-    # 排序：voices.json 里登记过的按登记顺序在前（人工维护的常用音色），其余按 key 追加
+    # 排序：先按分组顺序，再按 voices.json 登记顺序，未登记的按 key 追加
+    grank = {g: i for i, g in enumerate(group_order)}
     order = {k: i for i, k in enumerate(names.keys())}
-    out.sort(key=lambda x: (0, order[x["key"]]) if x["key"] in order else (1, x["key"]))
+    out.sort(key=lambda x: (
+        grank.get(x["group"], len(grank)),
+        (0, order[x["key"]]) if x["key"] in order else (1, x["key"]),
+    ))
     return out
+
+
+@app.get("/api/voices/groups")
+async def list_voice_groups():
+    """音色分组名（前端渲染分区标题用）。"""
+    vs = _voice_catalog()
+    seen, groups = set(), []
+    for v in vs:
+        g = v["group"]
+        if g and g not in seen:
+            seen.add(g)
+            groups.append(g)
+    return {"groups": groups, "count": len(vs)}
 
 
 def _resolve_voice(key: str):

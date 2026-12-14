@@ -26,12 +26,15 @@ def server() -> FastAPI:
 
     # copy routes: swap the "/" handler for the dist index
     index_html = os.path.join(_dist, "index.html") if os.path.isdir(_dist) else None
+    # dist/index.html 每次 rebuild 都会换掉 assets 的 hash 文件名，如果浏览器缓存了旧 HTML，
+    # 就会去请求已被删除的旧 assets → 白屏。所以 HTML 一律禁止缓存，assets 本身带 hash 可长缓存。
+    _no_cache = {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache", "Expires": "0"}
     for route in _main.app.routes:
         path = getattr(route, "path", None)
         if path == "/" and index_html:
             @app.get("/", include_in_schema=False)
             async def _dist_index():
-                return FileResponse(index_html)
+                return FileResponse(index_html, headers=_no_cache)
             continue
         app.router.routes.append(route)
 
@@ -45,7 +48,7 @@ def server() -> FastAPI:
         if full_path.startswith(("api", "ws", "output", "voices", "static", "assets", "docs", "openapi.json")):
             raise HTTPException(404)
         if index_html:
-            return FileResponse(index_html)
+            return FileResponse(index_html, headers=_no_cache)
         raise HTTPException(404)
 
     # 示例媒体兜底：video-prompts.json 引用的视频/参考图实际存放在 提示词/结果文件/

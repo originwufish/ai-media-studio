@@ -86,13 +86,6 @@
           <div class="composer">
             <textarea id="t2i-prompt" placeholder="描述你想要的画面，我们帮你生成。" style="min-height:200px"></textarea>
             <div class="composer-bar">
-              <span class="chip">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v4m0 14v4M4.2 4.2l2.8 2.8m10 10l2.8 2.8M1 12h4m14 0h4M4.2 19.8l2.8-2.8m10-10l2.8-2.8"/></svg>
-                <select id="t2i-model" aria-label="模型">
-                  <option value="z-image">Z-Image-Turbo · 快速</option>
-                  <option value="qwen2.1" selected>Qwen Image 2.1 · 扩写</option>
-                </select>
-              </span>
               <div class="composer-actions">
                 <button class="send-btn" id="t2i-go" title="生成">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
@@ -102,8 +95,7 @@
             <div class="opt-row">
               <span class="lbl">宽高比</span>
               <div class="seg" id="t2i-ar">
-                <button data-v="auto" aria-pressed="true">自动</button>
-                <button data-v="1:1" aria-pressed="false">1:1</button>
+                <button data-v="1:1" aria-pressed="true">1:1</button>
                 <button data-v="2:3" aria-pressed="false">2:3</button>
                 <button data-v="3:2" aria-pressed="false">3:2</button>
                 <button data-v="9:16" aria-pressed="false">9:16</button>
@@ -124,6 +116,13 @@
                 <button data-v="2" aria-pressed="false">2</button>
                 <button data-v="4" aria-pressed="false">4</button>
               </div>
+              <span class="chip model-chip">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v4m0 14v4M4.2 4.2l2.8 2.8m10 10l2.8 2.8M1 12h4m14 0h4M4.2 19.8l2.8-2.8m10-10l2.8-2.8"/></svg>
+                <select id="t2i-model" aria-label="模型">
+                  <option value="qwen2.1" selected>Qwen Image 2.1 · 扩写</option>
+                  <option value="z-image">Z-Image-Turbo · 快速</option>
+                </select>
+              </span>
             </div>
           </div>
         </div>
@@ -184,8 +183,13 @@
           <div class="stream-h">
             <h3>示例提示词</h3>
             <span class="cnt" id="ex-cnt">420</span>
-            <span class="cnt" style="color:var(--ink-3)">来自 <a href="https://www.upma.cn/image-prompts" target="_blank">Prompt Atlas</a></span>
+            <span class="cnt" style="color:var(--ink-3)">来自 <a href="https://github.com/freestylefly/awesome-gpt-image-2" target="_blank">awesome-gpt-image-2</a></span>
             <button class="btn btn-ghost btn-sm clr" id="ex-toggle">展开 / 收起</button>
+          </div>
+          <div class="ex-search" id="ex-search-row">
+            <svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+            <input id="ex-search" type="text" placeholder="搜索标题、提示词、分类…" autocomplete="off" spellcheck="false">
+            <button class="ex-clr" id="ex-search-clr" type="button" title="清空" hidden>×</button>
           </div>
           <div class="ex-filter" id="ex-filter"></div>
           <div class="grid" id="ex-grid"></div>
@@ -245,11 +249,6 @@
           </div>
 
           <div class="composer-bar">
-            <span class="chip">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="M15 10l6-3v10l-6-3"/></svg>
-              MiniMax H3
-            </span>
-            <span class="chip-num"><label for="t2v-dur">DUR</label><input id="t2v-dur" type="number" value="8" min="4" max="30"/>s</span>
             <div class="composer-actions">
               <button class="send-btn" id="t2v-go" title="生成">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
@@ -257,9 +256,10 @@
             </div>
           </div>
           <div class="opt-row">
+            <span class="chip-num"><label for="t2v-dur">时长</label><input id="t2v-dur" type="number" value="8" min="4" max="15"/>秒</span>
             <span class="lbl">宽高比</span>
             <div class="seg" id="t2v-ar">
-              <button data-v="auto" aria-pressed="true">自动</button>
+              <button data-v="auto" aria-pressed="true" title="有参考图时按参考图宽高比出片；纯文生视频时用 16:9">跟随参考</button>
               <button data-v="1:1" aria-pressed="false">1:1</button>
               <button data-v="9:16" aria-pressed="false">9:16</button>
               <button data-v="16:9" aria-pressed="false">16:9</button>
@@ -270,6 +270,10 @@
               <button data-v="1K" aria-pressed="true">1K</button>
               <button data-v="1.5K" aria-pressed="false">1.5K</button>
             </div>
+            <span class="chip model-chip">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="M15 10l6-3v10l-6-3"/></svg>
+              MiniMax H3
+            </span>
           </div>
         </div>
 
@@ -292,7 +296,7 @@
     <aside class="taskbar" id="v-taskbar">
       <div class="handle" id="v-taskbar-handle">任务列表</div>
       <div class="th"><h3>任务列表</h3><span class="tag">历史 <span id="v-hist-n"></span></span></div>
-      <div class="tsub">点视频可播放，新任务排在最上面</div>
+      <div class="tsub">点视频缩略图可预览，新任务排在最上面</div>
       <div class="tlist" id="v-history-body">
         <div class="empty" style="margin:8px 0 4px"><b>暂无历史</b>生成完成后会出现在这里。</div>
       </div>
@@ -322,9 +326,18 @@
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg>
             <span id="vp-cur">选择音色</span>
           </button>
-          <span class="chip" id="tts-clone-chip" hidden style="gap:8px">
+          <span class="chip ref-chip" id="tts-clone-chip" hidden>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg>
-            <input id="tts-ref" type="file" accept="audio/*" aria-label="参考音频" style="max-width:190px" title="参考音色音频（5~15 秒人声）"/>
+            <label class="ref-pick" id="tts-ref-pick" title="选择 5~15 秒的参考人声，再点一次即可更换">
+              <span id="tts-ref-name">选择参考音频</span>
+              <input id="tts-ref" type="file" accept="audio/*" aria-label="参考音频" hidden/>
+            </label>
+            <button class="ref-act" id="tts-ref-play" title="试听参考音频" aria-label="试听参考音频" hidden>
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+            </button>
+            <button class="ref-act del" id="tts-ref-clear" title="删除参考音频" aria-label="删除参考音频" hidden>
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
           </span>
         </div>
 
@@ -337,9 +350,23 @@
         </div>
 
         <div class="composer-bar">
-          <span class="chip-num"><label for="tts-speed">SPEED</label><input id="tts-speed" type="number" value="1.0" min="0.5" max="2" step="0.1"/></span>
-          <span class="chip-num"><label for="tts-vol">VOL</label><input id="tts-vol" type="number" value="1.0" min="0" max="2" step="0.1"/></span>
-          <span class="chip-num" style="flex:1;max-width:160px"><label for="tts-emo">情感</label><input id="tts-emo" type="text" placeholder="可选"/></span>
+          <span class="chip-num"><label for="tts-speed">语速</label><input id="tts-speed" type="number" value="1.0" min="0.5" max="2" step="0.1"/></span>
+          <span class="chip-num"><label for="tts-vol">音量</label><input id="tts-vol" type="number" value="1.0" min="0" max="2" step="0.1"/></span>
+          <span class="chip chip-sel" title="情感描述会作为 emo_text 传给 IndexTTS2，默认不传">
+            <label for="tts-emo">情感</label>
+            <select id="tts-emo">
+              <option value="">无</option>
+              <option value="开心">开心</option>
+              <option value="激动">激动</option>
+              <option value="温柔">温柔</option>
+              <option value="平静">平静</option>
+              <option value="严肃">严肃</option>
+              <option value="悲伤">悲伤</option>
+              <option value="愤怒">愤怒</option>
+              <option value="害怕">害怕</option>
+              <option value="惊讶">惊讶</option>
+            </select>
+          </span>
           <div class="composer-actions">
             <button class="send-btn" id="tts-go" title="合成">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
@@ -366,7 +393,7 @@
     <aside class="taskbar" id="a-taskbar">
       <div class="handle" id="a-taskbar-handle">任务列表</div>
       <div class="th"><h3>任务列表</h3><span class="tag">历史 <span id="a-hist-n"></span></span></div>
-      <div class="tsub">点音频可播放，新任务排在最上面</div>
+      <div class="tsub">点空白处可预览，左侧按钮试听</div>
       <div class="tlist" id="tts-history-body">
         <div class="empty" style="margin:8px 0 4px"><b>暂无历史</b>合成完成后会出现在这里。</div>
       </div>
