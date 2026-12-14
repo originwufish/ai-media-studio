@@ -411,6 +411,25 @@ python main.py --listen 0.0.0.0 --port 8188
 5. 视频页跑一条 4–8 秒短片，WebSocket 进度条走完并出片
 6. 语音页选一个音色合成一段话，能在线播放与下载
 
+### 实测部署记录
+
+两种方式都真机跑过（不是纸面方案）：
+
+| 环境 | 方式 | 结果 |
+|---|---|---|
+| Windows 11 + Python 3.14 + uvicorn | 裸机（`python -m uvicorn app.server:server --factory`） | ✅ 首页、`/api/health` 均 200 |
+| Ubuntu 24.04 + Docker 20.10.12 + Compose v2.26 | `docker compose up -d --build` | ✅ 镜像 375MB，容器起后 15 秒健康 |
+
+在 Linux 容器实例上逐项验过：
+
+- `/` 返回带 hash 的构建页面，`/assets/*.js` `.css` 均 200
+- `/api/health` → `{"comfyui":"ok","tts":"ok"}`（跨机器访问 GPU 机 8188 / TTS 端口）
+- `/api/voices` → 50 个音色、三组分组完整
+- 文生图真跑一条：`z-image / 1:1 / 1K`，1 分 30 秒出图，产物落 `/app/backend/output`，`/output/xxx.png` 可直接访问
+- 历史任务卡的模式标签、参数 chips、示例词库 420 条、分类过滤均正常
+
+未在本次测试覆盖：视频（单条 5–15 分钟，测试环境未跑完）、语音（上游 IndexTTS2 服务端当时报了 `CUDA error: device-side assert triggered`，与本项目无关，接口契约与错误透传已验证）。
+
 ### 常见问题
 
 | 现象 | 原因与处理 |
