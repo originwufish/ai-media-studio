@@ -2,7 +2,7 @@
 
 ComfyUI 原项目：https://github.com/comfyanonymous/ComfyUI
 
-本客户端对接局域网 szf_minimax 容器内的 ComfyUI 0.39.0（172.16.40.175:31002）。
+本客户端对接局域网容器内的 ComfyUI 0.39.0（示例地址 127.0.0.1:8188，实际见 .env）。
 
 所有 workflow 文件都是 **ComfyUI API 格式**：
     {

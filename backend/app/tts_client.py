@@ -1,6 +1,6 @@
 """IndexTTS2 client — 零样本音色克隆（异步任务式）。
 
-对接局域网 IndexTTS2（172.16.40.175:31234，服务实现为 api_v7_edit.py，接口版本 1.0.6）。
+对接局域网 IndexTTS2（示例地址 127.0.0.1:8000，服务实现为 api_v7_edit.py，接口版本 1.0.6）。
 该服务**没有预置音色名**，音色由参考音频驱动，所以 `prompt_audio` 必填。
 
 API 契约（实测）：
@@ -18,7 +18,7 @@ API 契约（实测）：
    → {"audio_path": "/k3s/indextts/<uuid>.wav"}    ← 同样是对象 key
 
 所以拿到 result_path 后要自己拼 MinIO 地址下载：
-    https://172.16.20.16:9000 + /k3s/indextts/<uuid>.wav
+    https://<minio-host>:9000 + /k3s/indextts/<uuid>.wav
 bucket 公开读，但 TLS 是自签证书，必须 verify=False。
 """
 import asyncio
