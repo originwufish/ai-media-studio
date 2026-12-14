@@ -217,9 +217,11 @@ docker compose logs -f     # 看到 Uvicorn running on http://0.0.0.0:8080 即�
 
 | 宿主机 | 容器 | 说明 |
 |---|---|---|
-| `./backend/workflows/` | `/app/workflows:ro` | 换 workflow 只需改文件 + 重启，不用重建镜像 |
-| `media_output`（命名卷） | `/app/output` | 生成产物；要直接看到文件可改成 `./backend/output:/app/output` |
-| — | `/app/voices` | 音色库打在镜像里；要随时加音色就挂 `./backend/voices:/app/voices` |
+| `./backend/workflows/` | `/app/backend/workflows:ro` | 换 workflow 只需改文件 + 重启，不用重建镜像 |
+| `media_output`（命名卷） | `/app/backend/output` | 生成产物；要直接看到文件可改成 `./backend/output:/app/backend/output` |
+| — | `/app/backend/voices` | 音色库打在镜像里；要随时加音色就挂 `./backend/voices:/app/backend/voices` |
+
+> 容器内刻意保持仓库的目录层级（`/app/backend/app`、`/app/frontend/dist`），因为 `config.py` / `server.py` 用 `__file__` 的 `../..` 推导 voices、workflows、frontend 路径；换成扁平布局会找不到前端和音色。
 
 常用运维：
 

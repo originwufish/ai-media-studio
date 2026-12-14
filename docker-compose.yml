@@ -11,8 +11,8 @@ services:
     ports:
       - "${WEB_PORT:-8080}:8080"
     volumes:
-      - ./backend/workflows:/app/workflows:ro   # 换 workflow 不用重建镜像
-      - media_output:/app/output                # 生成产物持久化
+      - ./backend/workflows:/app/backend/workflows:ro   # 换 workflow 不用重建镜像
+      - media_output:/app/backend/output                # 生成产物持久化
     environment:
       - COMFYUI_HOST=${COMFYUI_HOST}
       - COMFYUI_PORT=${COMFYUI_PORT}
@@ -20,13 +20,13 @@ services:
       - TTS_HOST=${TTS_HOST}
       - TTS_PORT=${TTS_PORT}
       - TTS_RESULT_BASE=${TTS_RESULT_BASE:-}
-      - VOICES_DIR=/app/voices
+      - VOICES_DIR=/app/backend/voices
       - WORKFLOW_ZIMAGE=${WORKFLOW_ZIMAGE:-image_z_image_turbo_api.json}
       - WORKFLOW_QWEN_T2I=${WORKFLOW_QWEN_T2I:-qwen_image_2.1_t2i_api.json}
       - WORKFLOW_QWEN_I2I=${WORKFLOW_QWEN_I2I:-qwen_image_2.1_i2i_api.json}
       - WORKFLOW_MINIMAX=${WORKFLOW_MINIMAX:-Minimax_all_enhance.json}
       - WORKFLOW_ACE=${WORKFLOW_ACE:-audio_ace_step_1_5_checkpoint.json}
-      - OUTPUT_DIR=/app/output
+      - OUTPUT_DIR=/app/backend/output
     restart: unless-stopped
 
 volumes:

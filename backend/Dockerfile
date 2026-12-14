@@ -1,6 +1,11 @@
 # ─────────────────────────────────────────────────────────────
 # AI Media Studio · 生产镜像
 # build context = 仓库根目录（docker-compose.yml 已按此配置）
+#
+# 注意：容器内保持与仓库一致的目录层级（/app/backend/app、
+# /app/frontend/dist），因为 config.py / server.py 用 __file__ 的
+# ../.. 推导 voices、workflows、frontend 路径。
+#
 # 基础镜像可用 build-arg 覆盖，便于内网 / 加速源离线构建：
 #   docker compose build --build-arg NODE_IMAGE=docker.1ms.run/library/node:20-slim \
 #                        --build-arg PYTHON_IMAGE=docker.1ms.run/library/python:3.11-slim
@@ -28,16 +33,16 @@ ENV PYTHONUNBUFFERED=1 \
 COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY backend/app ./app
-COPY backend/workflows ./workflows
-COPY backend/voices ./voices
+# 保持仓库层级：/app/backend/app + /app/frontend
+COPY backend ./backend
 COPY frontend ./frontend
 COPY --from=frontend /fe/dist ./frontend/dist
 
-ENV OUTPUT_DIR=/app/output \
-    VOICES_DIR=/app/voices
+ENV OUTPUT_DIR=/app/backend/output \
+    VOICES_DIR=/app/backend/voices
 
-RUN mkdir -p /app/output
+RUN mkdir -p /app/backend/output
+WORKDIR /app/backend
 EXPOSE 8080
 
 # server.py 优先服务 frontend/dist（带 hash 的构建产物），并保留 main.py 的全部路由
