@@ -10,8 +10,7 @@ if os.path.isfile(_env_file):
                 _k, _v = _line.split("=", 1)
                 os.environ.setdefault(_k.strip(), _v.strip())
 
-# ── ComfyUI (szf_minimax 容器) ──────────────────────────────────────
-# 容器 szf_minimax: 31002→8188(ComfyUI), 30016→8888(API), 30018→8890(API)
+# ── ComfyUI ─────────────────────────────────────────────────────────
 # ComfyUI 原项目: https://github.com/comfyanonymous/ComfyUI
 # 使用 ComfyUI 标准 REST API:
 #   POST /prompt          提交 API 格式 workflow → prompt_id
@@ -20,22 +19,22 @@ if os.path.isfile(_env_file):
 #   POST /upload/image    上传图片
 #   GET  /system_stats    系统状态
 #   WS   /ws              WebSocket 实时进度
-COMFYUI_HOST = os.getenv("COMFYUI_HOST", "172.16.40.175")
-COMFYUI_PORT = os.getenv("COMFYUI_PORT", "31002")
-COMFYUI_WS_PORT = os.getenv("COMFYUI_WS_PORT", "31002")
+COMFYUI_HOST = os.getenv("COMFYUI_HOST", "127.0.0.1")
+COMFYUI_PORT = os.getenv("COMFYUI_PORT", "8188")
+COMFYUI_WS_PORT = os.getenv("COMFYUI_WS_PORT", COMFYUI_PORT)
 COMFYUI_BASE_URL = f"http://{COMFYUI_HOST}:{COMFYUI_PORT}"
 COMFYUI_WS_URL = f"ws://{COMFYUI_HOST}:{COMFYUI_WS_PORT}/ws"
 
-# ── IndexTTS2 (K8s pod) ─────────────────────────────────────────────
+# ── IndexTTS2 ──────────────────────────────────────────────────────
 # IndexTTS 原项目: https://github.com/index-tts/index-tts
-TTS_HOST = os.getenv("TTS_HOST", "172.16.40.175")
-TTS_PORT = os.getenv("TTS_PORT", "31234")
+TTS_HOST = os.getenv("TTS_HOST", "127.0.0.1")
+TTS_PORT = os.getenv("TTS_PORT", "8000")
 TTS_BASE_URL = f"http://{TTS_HOST}:{TTS_PORT}"
 TTS_TASK_CREATE = "/api/v1/tts/tasks"
 TTS_TASK_STATUS = "/api/v1/tts/tasks/{}"
-# IndexTTS2 合成完会把 wav 传到 MinIO，返回的是对象 key（/k3s/indextts/xxx.wav），
-# 需要用这个地址拼成可下载 URL。bucket 公开读，TLS 为自签证书。
-TTS_RESULT_BASE = os.getenv("TTS_RESULT_BASE", "https://172.16.20.16:9000")
+# 有些 IndexTTS 部署会把 wav 先传到对象存储（MinIO/S3），任务接口只返回对象 key
+# （如 /k3s/indextts/xxx.wav），这时用这个前缀拼成可下载 URL；直接返回完整 URL 则留空。
+TTS_RESULT_BASE = os.getenv("TTS_RESULT_BASE", "")
 
 # ── 预置音色库（backend/voices/ 下：voices.json 显示名映射 + spk/*.wav 参考音频）──
 # IndexTTS2 本身没有音色表，所谓"选音色"= 选一段参考音频，这里做本地音色库

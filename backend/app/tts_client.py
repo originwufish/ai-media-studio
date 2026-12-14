@@ -125,7 +125,12 @@ class TTSClient:
         if result_path.startswith("http://") or result_path.startswith("https://"):
             url = result_path
         else:
-            base = self.media_base.rstrip("/")
+            base = (self.media_base or "").rstrip("/")
+            if not base:
+                raise RuntimeError(
+                    f"TTS 返回的是对象 key（{result_path}）而不是完整 URL，"
+                    "请在设置里配置 TTS_RESULT_BASE 指向对象存储地址"
+                )
             url = base + "/" + result_path.lstrip("/")
 
         async with httpx.AsyncClient(timeout=120, verify=False) as client:

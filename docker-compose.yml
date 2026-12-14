@@ -3,22 +3,29 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+      args:
+        # 内网/加速源可覆盖：NODE_IMAGE=docker.1ms.run/library/node:20-slim
+        NODE_IMAGE: ${NODE_IMAGE:-node:20-slim}
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.11-slim}
+    image: ai-media-studio:latest
     ports:
       - "${WEB_PORT:-8080}:8080"
     volumes:
-      - ./backend/workflows:/app/workflows
-      - media_output:/app/output
+      - ./backend/workflows:/app/workflows:ro   # 换 workflow 不用重建镜像
+      - media_output:/app/output                # 生成产物持久化
     environment:
       - COMFYUI_HOST=${COMFYUI_HOST}
       - COMFYUI_PORT=${COMFYUI_PORT}
       - COMFYUI_WS_PORT=${COMFYUI_WS_PORT}
       - TTS_HOST=${TTS_HOST}
       - TTS_PORT=${TTS_PORT}
-      - WORKFLOW_IMAGE=${WORKFLOW_IMAGE:-text2image.json}
-      - WORKFLOW_IMAGE2IMAGE=${WORKFLOW_IMAGE2IMAGE:-img2img.json}
-      - WORKFLOW_VIDEO=${WORKFLOW_VIDEO:-text2video.json}
-      - WORKFLOW_IMAGE2VIDEO=${WORKFLOW_IMAGE2VIDEO:-img2video.json}
-      - WORKFLOW_MUSIC=${WORKFLOW_MUSIC:-text2music.json}
+      - TTS_RESULT_BASE=${TTS_RESULT_BASE:-}
+      - VOICES_DIR=/app/voices
+      - WORKFLOW_ZIMAGE=${WORKFLOW_ZIMAGE:-image_z_image_turbo_api.json}
+      - WORKFLOW_QWEN_T2I=${WORKFLOW_QWEN_T2I:-qwen_image_2.1_t2i_api.json}
+      - WORKFLOW_QWEN_I2I=${WORKFLOW_QWEN_I2I:-qwen_image_2.1_i2i_api.json}
+      - WORKFLOW_MINIMAX=${WORKFLOW_MINIMAX:-Minimax_all_enhance.json}
+      - WORKFLOW_ACE=${WORKFLOW_ACE:-audio_ace_step_1_5_checkpoint.json}
       - OUTPUT_DIR=/app/output
     restart: unless-stopped
 

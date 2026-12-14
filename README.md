@@ -128,12 +128,8 @@ ComfyUI 出图出片，IndexTTS2 出声，中间那层界面、参数、示例�
 git clone https://github.com/originwufish/ai-media-studio.git
 cd ai-media-studio
 
-# 1) 先构建前端（容器只拷贝源码，dist 需要本地生成）
-cd frontend && npm install && npm run build && cd ..
-
-# 2) 配置服务地址并启动
 cp .env.example .env      # 填 COMFYUI_HOST / COMFYUI_PORT / TTS_HOST / TTS_PORT
-./start.sh                # 等价于 docker compose up -d --build
+./start.sh                # 等价于 docker compose up -d --build（镜像内会自动构建前端）
 ```
 
 打开 `http://localhost:8080`，进 **设置** 确认地址 → 「测试连接」→ 回到图片页开始生成。
@@ -162,6 +158,271 @@ npm run build                    # 生产：构建到 dist/，由 server.py 直�
 3. 确认 `backend/workflows/` 里的 workflow 与你的 ComfyUI 环境一致，不一致就「上传替换」
 4. node_id 对不上时，在节点映射表里改（格式 `节点id.输入名`）
 5. 图片 / 视频 / 语音三个 Tab 开始生成
+
+## 部署
+
+### 部署架构
+
+本项目是**无状态 Web 层 + 有状态推理层**的经典两段式结构：Web 层只做参数编排、任务推送、结果落盘，重活全在 GPU 机器上的 ComfyUI 与 IndexTTS2。
+
+**拓扑 A：分离部署（推荐）**——Web 跑在办公机 / CPU 服务器，GPU 机器只跑推理。
+
+```
+                     局域网 / 内网
+   浏览器 ────────────────┐
+                          │ HTTP :8080
+              ┌───────────▼──────────────────┐
+              │  Web 层（本仓库镜像）          │
+              │  FastAPI + 静态前端 :8080      │
+              │  产物：/app/output（卷）        │
+              └───┬──────────────────────┬───┘
+                  │ POST /prompt          │ POST /api/v1/tts/tasks
+                  │ WS   /ws              │ GET  /api/v1/tts/tasks/{id}
+      ┌───────────▼─────────┐   ┌─────────▼──────────────┐
+      │ ComfyUI   :8188     │   │ IndexTTS2  :8000~xxxx  │
+      │ 文生图 / 图生图      │   │ 零样本克隆（任务式）    │
+      │ 视频 / 音乐          │   └─────────┬──────────────┘
+      └─────────────────────┘             │ 结果 wav
+                              ┌───────────▼──────────────┐
+                              │ 对象存储 MinIO/S3 :9000  │
+                              │ （返回对象 key 时必配）   │
+                              └──────────────────────────┘
+```
+
+**拓扑 B：单机全量**——GPU 机器上同时跑 ComfyUI、IndexTTS2 和 Web 层，`http://<GPU机IP>:8080` 直接用。适合单人或小团队，缺点是 Web 与推理抢同一张卡。
+
+| 服务 | 默认端口 | 是否对外 | 部署位置 |
+|---|---|---|---|
+| Web（本仓库） | 8080 | 是（只给内网） | 任意 x86_64 机器 / 容器 |
+| ComfyUI | 8188 | 否 | GPU 机器（建议 ≥24GB 显存） |
+| ComfyUI WebSocket | 同 8188 | 否 | 同上 |
+| IndexTTS2 | 8000（按你的部署） | 否 | GPU 机器（≥16GB 显存） |
+| MinIO / S3 | 9000 | 否 | 仅在 TTS 返回对象 key 时需要 |
+
+**资源参考**：Web 层 2 核 4GB 足够（镜像约 400MB）；ComfyUI 侧跑 Z-Image / Qwen Image 2.1 / MiniMax H3 建议 24GB 显存起步；8 秒 H3 视频单卡约 5–15 分钟。
+
+---
+
+### 方式一：Docker（Linux 推荐，Windows 用 Docker Desktop）
+
+镜像为两阶段构建：`node:20-slim` 里 `vite build` 出静态包，再拷进 `python:3.11-slim`，最终只暴露 8080。
+
+```bash
+cp .env.example .env       # 至少填 COMFYUI_HOST/PORT、TTS_HOST/PORT
+docker compose up -d --build
+docker compose logs -f     # 看到 Uvicorn running on http://0.0.0.0:8080 即成功
+```
+
+持久化与挂载：
+
+| 宿主机 | 容器 | 说明 |
+|---|---|---|
+| `./backend/workflows/` | `/app/workflows:ro` | 换 workflow 只需改文件 + 重启，不用重建镜像 |
+| `media_output`（命名卷） | `/app/output` | 生成产物；要直接看到文件可改成 `./backend/output:/app/output` |
+| — | `/app/voices` | 音色库打在镜像里；要随时加音色就挂 `./backend/voices:/app/voices` |
+
+常用运维：
+
+```bash
+docker compose ps                        # 状态
+docker compose restart web               # 改完 .env 重启
+docker compose down                      # 停止（保留产物卷）
+docker compose down -v                   # 连产物卷一起删（谨慎）
+curl http://127.0.0.1:8080/api/health    # {"comfyui":"ok","tts":"ok"}
+```
+
+Windows 上（Docker Desktop 已开 WSL2 后端）命令完全一致，用 PowerShell 执行即可。
+
+---
+
+### 方式二：Linux 裸机（systemd 托管）
+
+```bash
+# 1) 系统依赖
+sudo apt update
+sudo apt install -y git curl python3.11 python3.11-venv
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+sudo apt install -y nodejs
+
+# 2) 代码与依赖
+sudo mkdir -p /opt && sudo chown $USER /opt
+git clone https://github.com/originwufish/ai-media-studio.git /opt/ai-media-studio
+cd /opt/ai-media-studio
+
+python3.11 -m venv .venv
+source .venv/bin/activate
+pip install -r backend/requirements.txt
+
+# 3) 构建前端（生产环境由后端直接服务 dist/）
+cd frontend && npm ci && npm run build && cd ..
+
+# 4) 配置：裸机模式读 backend/.env
+cp .env.example backend/.env
+vi backend/.env            # 填 GPU 机器地址
+```
+
+`/etc/systemd/system/ai-media-studio.service`：
+
+```ini
+[Unit]
+Description=AI Media Studio
+After=network-online.target
+
+[Service]
+Type=simple
+User=aimedia
+WorkingDirectory=/opt/ai-media-studio/backend
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/ai-media-studio/.venv/bin/uvicorn app.server:server --factory --host 0.0.0.0 --port 8080
+Restart=always
+RestartSec=3
+# 生成是长任务，给足退出时间
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now ai-media-studio
+sudo systemctl status ai-media-studio
+journalctl -u ai-media-studio -f
+```
+
+> `WorkingDirectory` 必须是 `backend/`，否则 `app.server` 模块找不到；`--factory` 不能省，因为 `server.py` 导出的是工厂函数 `server()`。
+
+防火墙（只对内网放 8080）：
+
+```bash
+sudo ufw allow from 192.168.0.0/16 to any port 8080 proto tcp
+```
+
+---
+
+### 方式三：Windows 裸机
+
+适合把 Web 层跑在办公 Windows 机器上、GPU 仍在服务器。需要 **Python 3.11+** 与 **Node 18+**。
+
+```powershell
+git clone https://github.com/originwufish/ai-media-studio.git D:\ai-media-studio
+cd D:\ai-media-studio
+
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r backend\requirements.txt
+
+# 构建前端
+cd frontend
+npm ci
+npm run build
+cd ..
+
+# 配置（裸机读 backend\.env）
+Copy-Item .env.example backend\.env
+notepad backend\.env
+```
+
+启动（前台，便于看日志）：
+
+```powershell
+cd D:\ai-media-studio\backend
+..\.venv\Scripts\python.exe -m uvicorn app.server:server --factory --host 0.0.0.0 --port 8080
+```
+
+放行端口：
+
+```powershell
+New-NetFirewallRule -DisplayName "AI Media Studio 8080" -Direction Inbound `
+  -Protocol TCP -LocalPort 8080 -Action Allow -Profile Private
+```
+
+**开机自启（两种任选）**
+
+1. 任务计划程序：创建任务 → 触发器「计算机启动时」→ 操作「启动程序」→ 程序填
+   `D:\ai-media-studio\.venv\Scripts\python.exe`，参数填
+   `-m uvicorn app.server:server --factory --host 0.0.0.0 --port 8080`，起始于 `D:\ai-media-studio\backend`
+2. NSSM 注册为服务：`nssm install AiMediaStudio D:\ai-media-studio\.venv\Scripts\python.exe`，参数同上，工作目录 `D:\ai-media-studio\backend`
+
+> 仓库里的 `backend/_run_server.py` 是开发期便利脚本（写死了本机路径与 8080 端口、日志重定向到 `uvicorn.log`），部署时请用上面的通用命令。
+
+---
+
+### 反向代理（可选，团队共用时建议）
+
+生成是长任务（视频可达 15 分钟），反代必须放开读超时并透传 WebSocket：
+
+```nginx
+server {
+    listen 80;
+    server_name ai-media.internal;
+    client_max_body_size 200m;          # 多参考图上传
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_read_timeout 3600s;       # 视频生成要等
+        proxy_send_timeout 3600s;
+    }
+}
+```
+
+需要鉴权时在 `location /` 里加 `auth_basic` 或在前面套一层带 SSO 的网关——**本程序自身没有账号体系**，直接暴露公网等于把 GPU 借给所有人。
+
+---
+
+### GPU 侧需要准备什么
+
+**ComfyUI**
+
+```bash
+# 必须监听 0.0.0.0，否则 Web 层连不上
+python main.py --listen 0.0.0.0 --port 8188
+```
+
+- 模型：Z-Image-Turbo、Qwen Image 2.1（t2i / i2i）、MiniMax H3、ACE-Step 1.5
+- 自定义节点：与 `backend/workflows/*.json` 对齐（JSON 里引用的节点类必须已安装）
+- 每个 workflow 用 **Export (API)** 导出，节点编号写进设置页的映射表（`节点id.输入名`）
+
+**IndexTTS2**（任务式接口，实测契约）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/v1/tts/tasks` | multipart：`text`、`prompt_audio`（必填，5–15 秒干净人声）、`speed`、`volume`，可选 `emo_text` / `emo_ref_audio` / `emo_weight` |
+| GET | `/api/v1/tts/tasks/{task_id}` | 返回 `status` 与 `result_path` |
+| GET | `/api/v1/tts/tasks/{task_id}/result` | 返回 `audio_path`（备用） |
+
+`result_path` 若只是对象 key（如 `/k3s/indextts/xxx.wav`），必须在设置里配 `TTS_RESULT_BASE` 指向对象存储前缀，否则会明确报错「TTS 返回的是对象 key 而不是完整 URL」。
+
+---
+
+### 部署验收清单
+
+1. `curl http://<web-host>:8080/api/health` → `{"comfyui":"ok","tts":"ok"}`
+2. 打开 `http://<web-host>:8080`，右上角 ComfyUI / IndexTTS 两个指示灯为绿
+3. 设置页改一次地址并保存 → 刷新后仍是新值（说明 `/app` 或 `backend/config.json` 可写）
+4. 图片页生成一张 1K 图，产物出现在任务列表，浏览器可直接打开 `/output/xxx.png`
+5. 视频页跑一条 4–8 秒短片，WebSocket 进度条走完并出片
+6. 语音页选一个音色合成一段话，能在线播放与下载
+
+### 常见问题
+
+| 现象 | 原因与处理 |
+|---|---|
+| 页面 404 / 白屏 | 裸机部署时忘了 `npm run build`（后端只服务 `frontend/dist`）；或用 `npm run dev` 起了 vite |
+| `/api/health` 里 comfyui 为 error | ComfyUI 没加 `--listen 0.0.0.0`，或容器端口没映射，或防火墙挡住 8188 |
+| 提交后报 `Invalid prompt` / `KeyError` | workflow 的 `node_id` 与映射表不一致，去设置页按当前 workflow 改 |
+| 视频一直卡在进度条 | 正常，8 秒 H3 单卡 5–15 分钟；确认 nginx `proxy_read_timeout` 够长 |
+| 语音报「TTS 返回的是对象 key」 | 配 `TTS_RESULT_BASE`；或让 TTS 直接返回完整音频 URL |
+| 图片/视频能生成但语音 500 | 音色参考音频缺失：`backend/voices/spk/<key>.wav` 不存在，或不是 5–15 秒干净人声 |
+| Windows 下路径报错 | 项目含中文目录（如示例素材），部署路径请用纯英文；Python 3.11 venv 不要放在带空格目录 |
+| 容器里改了 workflow 不生效 | workflows 是只读挂载 + 启动时读取，改完 `docker compose restart web` |
+
+---
 
 ## 配置
 

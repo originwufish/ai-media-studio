@@ -1,17 +1,44 @@
-FROM python:3.11-slim
+# ─────────────────────────────────────────────────────────────
+# AI Media Studio · 生产镜像
+# build context = 仓库根目录（docker-compose.yml 已按此配置）
+# 基础镜像可用 build-arg 覆盖，便于内网 / 加速源离线构建：
+#   docker compose build --build-arg NODE_IMAGE=docker.1ms.run/library/node:20-slim \
+#                        --build-arg PYTHON_IMAGE=docker.1ms.run/library/python:3.11-slim
+# ─────────────────────────────────────────────────────────────
+
+ARG NODE_IMAGE=node:20-slim
+ARG PYTHON_IMAGE=python:3.11-slim
+
+# ── 阶段 1：构建前端（Vite → 静态包）────────────────────────────
+FROM ${NODE_IMAGE} AS frontend
+
+WORKDIR /fe
+COPY frontend/package.json frontend/package-lock.json* ./
+RUN npm install
+COPY frontend/ ./
+RUN npm run build
+
+# ── 阶段 2：运行（FastAPI + 构建产物）───────────────────────────
+FROM ${PYTHON_IMAGE}
 
 WORKDIR /app
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
 
-COPY requirements.txt .
+COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app/ ./app/
-COPY workflows/ ./workflows/
-COPY frontend/ ./frontend/
+COPY backend/app ./app
+COPY backend/workflows ./workflows
+COPY backend/voices ./voices
+COPY frontend ./frontend
+COPY --from=frontend /fe/dist ./frontend/dist
 
-ENV OUTPUT_DIR=/app/output
+ENV OUTPUT_DIR=/app/output \
+    VOICES_DIR=/app/voices
+
 RUN mkdir -p /app/output
-
 EXPOSE 8080
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
+# server.py 优先服务 frontend/dist（带 hash 的构建产物），并保留 main.py 的全部路由
+CMD ["uvicorn", "app.server:server", "--factory", "--host", "0.0.0.0", "--port", "8080"]
