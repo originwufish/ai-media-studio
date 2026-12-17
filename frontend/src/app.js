@@ -2354,10 +2354,8 @@ function applyRole(){
 async function submitAuth(){
   const u = $("auth-user").value.trim();
   const p = $("auth-pass").value;
-  if (STATIC_DEMO){                              /* 静态站没有后端：让他先在下面填地址 */
-    authError("这个页面只是前端，先在下面「站点还没连后端？」里填后端地址");
-    const inner = $("gate-conn-box");
-    if (inner) inner.hidden = false;
+  if (STATIC_DEMO){                              /* 纯静态托管：这页只是界面，没有后端可登录 */
+    authError("这是托管在 GitHub Pages 上的前端演示站，没有后端；登录与生成请在本机部署后使用");
     return;
   }
   if (u.length < 3){ authError("账号至少 3 位"); return; }
@@ -2566,9 +2564,7 @@ function renderUsers(){
   checkAuth();
 })();
 
-/* ═══ 连接后端：静态站（Pages）没有后端，地址由管理员填一次 ═══
- * 两种落地：① 设置页里填 → 存本地 localStorage；② 生成 ?api= 分享链接，别人打开即已连好。
- * 也能直接改仓库 gh-pages 分支的 runtime-config.js，把 apiBase 写死。 */
+/* ═══ 后端地址：只有设置页「服务地址」里那一行（Pages 版才显示），没有别的入口 ═══ */
 function apiUrlOf(raw){
   const v = String(raw || "").trim().replace(/\/+$/, "");
   if (!v) return "";
@@ -2599,37 +2595,11 @@ async function copyText(text){
   }
 }
 function initConnectUI(){
-  /* 闸门里那一小块「站点还没连后端」：静态托管且未连接时才出现 */
-  const box = $("gate-conn");
-  if (box){
-    box.hidden = !(NEED_CONNECT && !API_BASE);
-    const toggle = $("gate-conn-toggle"), inner = $("gate-conn-box");
-    if (toggle && inner) toggle.addEventListener("click", () => {
-      inner.hidden = !inner.hidden;
-      if (!inner.hidden){
-        const inp = $("gate-conn-url");
-        if (inp){ inp.value = API_BASE || ""; inp.focus(); }
-      }
-    });
-    const save = $("gate-conn-save");
-    if (save) save.addEventListener("click", () => {
-      const raw = $("gate-conn-url").value;
-      const v = apiUrlOf(raw);
-      const err = $("gate-conn-err");
-      if (!v){
-        if (err){ err.hidden = false; err.textContent = "地址要以 http:// 或 https:// 开头，例如 https://ams.example.com"; }
-        return;
-      }
-      applyApiBase(v);
-    });
-  }
-
-  /* 设置页里的同一件事：只在「静态托管」或「已连后端」时露出这一行，同源整站部署不打扰 */
   const cfgApi = $("cfg-api");
-  const showApi = NEED_CONNECT || !!API_BASE;
   const apiRow = $("api-row"), apiActs = $("api-acts");
-  if (apiRow) apiRow.hidden = !showApi;
-  if (apiActs) apiActs.hidden = !showApi;
+  const show = NEED_CONNECT || !!API_BASE;   /* 同源整站部署不打扰 */
+  if (apiRow) apiRow.hidden = !show;
+  if (apiActs) apiActs.hidden = !show;
   if (cfgApi) cfgApi.value = API_BASE || "";
   const save = $("cfg-api-save");
   if (save) save.addEventListener("click", () => {
@@ -2642,11 +2612,6 @@ function initConnectUI(){
     const v = apiUrlOf(cfgApi.value) || API_BASE;
     if (!v){ toast("先填后端地址", false); return; }
     copyText(shareLinkWith(v));
-  });
-  const reset = $("cfg-api-reset");
-  if (reset) reset.addEventListener("click", () => {
-    if (!confirm("断开这个后端地址？断开后站点回到同源 / 纯演示状态。")) return;
-    applyApiBase("");
   });
 }
 
