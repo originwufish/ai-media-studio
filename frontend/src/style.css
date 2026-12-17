@@ -939,7 +939,18 @@ label.ref-pick{display:inline-flex}
 .api-acts{display:inline-flex;gap:8px;flex-wrap:wrap;margin-left:auto;padding-left:14px;border-left:1px solid var(--line)}
 .api-acts[hidden]{display:none}
 #api-row[hidden]{display:none}
-.connect-btn[hidden]{display:none}
+.gate-conn{margin-top:16px;padding-top:14px;border-top:1px dashed var(--line)}
+.gate-conn[hidden]{display:none}
+.gate-conn-t{display:inline-flex;align-items:center;gap:6px;background:transparent;border:0;padding:0;
+  font:12px/1.5 var(--font);color:var(--orange);cursor:pointer;opacity:.9}
+.gate-conn-t:hover{opacity:1}
+.gate-conn-t svg{flex:none}
+.gate-conn-box{display:flex;gap:8px;margin-top:10px}
+.gate-conn-box[hidden]{display:none}
+.gate-conn-box input{flex:1;height:34px;padding:0 11px;border-radius:8px;font-size:12.5px;
+  background:var(--card-2);border:1px solid var(--line);color:var(--ink)}
+.gate-conn-box input:focus{outline:none;border-color:var(--line-2)}
+.gate-conn-hint{margin:8px 0 0;font-size:11px;line-height:1.6;color:var(--ink-3)}
 .connect-btn{height:30px;padding:0 12px;font-size:12px;gap:6px;color:var(--ink-2)}
 .connect-btn svg{opacity:.75}
 .connect-foot{display:flex;gap:8px;justify-content:space-between;margin-top:10px}

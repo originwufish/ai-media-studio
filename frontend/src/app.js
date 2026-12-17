@@ -180,11 +180,6 @@ function activateView(view){
 document.querySelectorAll(".tabs [data-view]").forEach(b => {
   b.addEventListener("click", () => {
     if (isAdminView(b.dataset.view) && HIDE_SETTINGS) return;
-    /* 静态托管版还没接后端：点「设置」先让他去填后端地址，比什么都不发生好懂 */
-    if (isAdminView(b.dataset.view) && STATIC_DEMO && !CURRENT_USER){
-      const c = $("connectw");
-      if (c){ c.hidden = false; const i = $("connect-url"); if (i) i.focus(); return; }
-    }
     if (isAdminView(b.dataset.view) && (!CURRENT_USER || CURRENT_USER.role !== "admin")) return;
     document.querySelectorAll(".tabs [data-view]").forEach(x => x.setAttribute("aria-selected","false"));
     document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
@@ -2293,7 +2288,6 @@ let authMode = "login";
 function authUrl(p){ return (API_BASE || "") + p; }
 
 function openAuthGate(mode){
-  if (STATIC_DEMO) return;
   authMode = mode || authMode || "login";
   const w = $("authw");
   if (!w) return;
@@ -2349,11 +2343,10 @@ function applyRole(){
     $("userbox").hidden = true;
   }
   if (!HIDE_SETTINGS){
-    /* 静态站还没接后端：只保留「设置」入口（点它就是填后端地址），账号管理仍然要登录 */
-    setAdminViewsVisible(isAdmin, !isAdmin && STATIC_DEMO && NEED_CONNECT);
+    /* 和本机站一样：设置 / 账号管理只给管理员，登录前两个入口都不出现 */
+    setAdminViewsVisible(isAdmin);
     if (!isAdmin && (location.hash === "#settings" || location.hash === "#users")){
-      if (!(STATIC_DEMO && NEED_CONNECT && location.hash === "#settings"))
-        document.querySelector('.tabs [data-view="image"]')?.click();
+      document.querySelector('.tabs [data-view="image"]')?.click();
     }
   }
 }
@@ -2361,6 +2354,12 @@ function applyRole(){
 async function submitAuth(){
   const u = $("auth-user").value.trim();
   const p = $("auth-pass").value;
+  if (STATIC_DEMO){                              /* 静态站没有后端：让他先在下面填地址 */
+    authError("这个页面只是前端，先在下面「站点还没连后端？」里填后端地址");
+    const inner = $("gate-conn-box");
+    if (inner) inner.hidden = false;
+    return;
+  }
   if (u.length < 3){ authError("账号至少 3 位"); return; }
   if (p.length < 6){ authError("密码至少 6 位"); return; }
   const btn = $("auth-submit");
@@ -2398,7 +2397,11 @@ async function submitAuth(){
 }
 
 async function checkAuth(){
-  if (STATIC_DEMO){ applyRole(); return; }        // 纯静态演示没有后端：只收拾一下入口显隐
+  if (STATIC_DEMO){                              // 静态站还没填后端：闸门照常弹，但先选好入口显隐
+    applyRole();
+    openAuthGate("login");
+    return;
+  }
   if (USE_TOKEN && !getToken()){                 /* 跨域且没有 token：直接开闸，别打无意义的请求 */
     applyRole();
     openAuthGate("login");
@@ -2596,38 +2599,30 @@ async function copyText(text){
   }
 }
 function initConnectUI(){
-  const gate = $("connectw");
-  /* 顶栏不再挂「连接后端」按钮：和本机站一样只有 tab，入口统一在「设置」里 */
-  const open = () => {
-    if (!gate) return;
-    gate.hidden = false;
-    const inp = $("connect-url");
-    if (inp) inp.value = API_BASE || "";
-    const e = $("connect-err"); if (e) e.hidden = true;
-  };
-  const close = () => { if (gate) gate.hidden = true; };
-
-  document.querySelectorAll("[data-connect]").forEach(b => b.addEventListener("click", (ev) => {
-    ev.preventDefault(); open();
-  }));
-  const cc = $("connect-close"); if (cc) cc.addEventListener("click", close);
-  const cs = $("connect-save");
-  if (cs) cs.addEventListener("click", () => {
-    const raw = $("connect-url").value;
-    const v = apiUrlOf(raw);
-    const err = $("connect-err");
-    if (raw.trim() && !v){
-      if (err){ err.hidden = false; err.textContent = "地址要以 http:// 或 https:// 开头，例如 https://ams.example.com"; }
-      return;
-    }
-    applyApiBase(v);
-  });
-  const csh = $("connect-share");
-  if (csh) csh.addEventListener("click", () => {
-    const v = apiUrlOf($("connect-url").value) || API_BASE;
-    if (!v){ toast("先填后端地址再生成链接", false); return; }
-    copyText(shareLinkWith(v));
-  });
+  /* 闸门里那一小块「站点还没连后端」：静态托管且未连接时才出现 */
+  const box = $("gate-conn");
+  if (box){
+    box.hidden = !(NEED_CONNECT && !API_BASE);
+    const toggle = $("gate-conn-toggle"), inner = $("gate-conn-box");
+    if (toggle && inner) toggle.addEventListener("click", () => {
+      inner.hidden = !inner.hidden;
+      if (!inner.hidden){
+        const inp = $("gate-conn-url");
+        if (inp){ inp.value = API_BASE || ""; inp.focus(); }
+      }
+    });
+    const save = $("gate-conn-save");
+    if (save) save.addEventListener("click", () => {
+      const raw = $("gate-conn-url").value;
+      const v = apiUrlOf(raw);
+      const err = $("gate-conn-err");
+      if (!v){
+        if (err){ err.hidden = false; err.textContent = "地址要以 http:// 或 https:// 开头，例如 https://ams.example.com"; }
+        return;
+      }
+      applyApiBase(v);
+    });
+  }
 
   /* 设置页里的同一件事：只在「静态托管」或「已连后端」时露出这一行，同源整站部署不打扰 */
   const cfgApi = $("cfg-api");
