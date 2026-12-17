@@ -168,8 +168,10 @@ if (HIDE_SETTINGS){
 }
 function activateView(view){
   if (isAdminView(view) && HIDE_SETTINGS) return;
-  // 设置 / 账号管理只给管理员（登录前 CURRENT_USER 为 undefined，同样拦住）
-  if (isAdminView(view) && (!CURRENT_USER || CURRENT_USER.role !== "admin")) return;
+  // 设置 / 账号管理只给管理员（登录前 CURRENT_USER 为 undefined，同样拦住）；
+  // 托管版还没填后端地址时，设置页要能先进去填地址，否则注册登录无从谈起
+  if (isAdminView(view) && (!CURRENT_USER || CURRENT_USER.role !== "admin")
+      && !(view === "settings" && STATIC_DEMO && !API_BASE)) return;
   const btn = document.querySelector(`.tabs [data-view="${view}"]`);
   if (!btn || !$("view-" + view)) return;
   document.querySelectorAll(".tabs [data-view]").forEach(x => x.setAttribute("aria-selected","false"));
@@ -2354,12 +2356,12 @@ function applyRole(){
 async function submitAuth(){
   const u = $("auth-user").value.trim();
   const p = $("auth-pass").value;
-  if (STATIC_DEMO){                              /* 纯静态托管：这页只是界面，没有后端可登录 */
-    authError("这是托管在 GitHub Pages 上的前端演示站，没有后端；登录与生成请在本机部署后使用");
-    return;
-  }
   if (u.length < 3){ authError("账号至少 3 位"); return; }
   if (p.length < 6){ authError("密码至少 6 位"); return; }
+  if (STATIC_DEMO && !API_BASE){                  /* 托管版还没填后端地址：先给入口，别死拦 */
+    authError("还没有配置后端地址 —— 点下面的「去设置里填后端地址」，保存并重载后再登录");
+    return;
+  }
   const btn = $("auth-submit");
   btn.disabled = true; authError("");
   try {
@@ -2601,6 +2603,24 @@ function initConnectUI(){
   if (apiRow) apiRow.hidden = !show;
   if (apiActs) apiActs.hidden = !show;
   if (cfgApi) cfgApi.value = API_BASE || "";
+
+  /* 闸门里唯一的入口：托管版还没填后端时，绕过登录直接打开设置页去填（不重复放输入框） */
+  const gateCfg = $("gate-cfg");
+  if (gateCfg){
+    gateCfg.hidden = !(STATIC_DEMO && !API_BASE);
+    gateCfg.addEventListener("click", () => {
+      closeAuthGate();
+      const tb = document.querySelector('.tabs [data-view="settings"]');
+      if (tb){ tb.hidden = false; tb.style.display = ""; }
+      const sv = $("view-settings");
+      if (sv) sv.style.display = "";
+      activateView("settings");
+      history.replaceState(null, "", "#settings");
+      loadSettings(); loadWfList();
+      toast("先填「后端地址」，保存并重载后再登录");
+    });
+  }
+
   const save = $("cfg-api-save");
   if (save) save.addEventListener("click", () => {
     const raw = cfgApi.value;

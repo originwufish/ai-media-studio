@@ -301,6 +301,8 @@ select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='ht
 .row{display:grid;gap:14px}
 #api-row[hidden]{display:none}
 .api-acts{display:inline-flex;gap:8px;align-items:center}
+.gate-cfg{display:block;margin:14px auto 0;padding:0;background:none;border:0;color:var(--accent,#e8573a);font:12.5px/1.5 var(--font);text-decoration:underline;cursor:pointer}
+.gate-cfg[hidden]{display:none}
 .api-acts[hidden]{display:none}
 .row.c2{grid-template-columns:1fr 1fr}
 .row.c4{grid-template-columns:repeat(4,1fr)}
