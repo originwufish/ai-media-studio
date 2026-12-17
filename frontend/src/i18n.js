@@ -25,6 +25,8 @@ const DICT = {
   "视频": ["Video", "影片"],
   "语音": ["Voice", "語音"],
   "设置": ["Settings", "設定"],
+  "账号管理": ["Accounts", "帳號管理"],
+  "退出": ["Sign out", "登出"],
   "切换外观": ["Toggle appearance", "切換外觀"],
   "切换语言": ["Change language", "切換語言"],
   "语言": ["Language", "語言"],

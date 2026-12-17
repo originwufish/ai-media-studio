@@ -111,16 +111,21 @@ function applyTheme(t){
 
 
 /* ── 主 Tab ── */
+/* 只有管理员能进的页面：设置、账号管理 */
+const ADMIN_VIEWS = ["settings", "users"];
+const isAdminView = (v) => ADMIN_VIEWS.includes(v);
 /* 公网演示版：只摘掉导航入口，DOM 保留（设置页内部控件绑定在别处，删掉会抛空指针） */
 if (HIDE_SETTINGS){
-  document.querySelectorAll('.tabs [data-view="settings"]').forEach(x => x.remove());
-  const sv = $("view-settings");
-  if (sv) sv.style.display = "none";
+  ADMIN_VIEWS.forEach(v => {
+    document.querySelectorAll(`.tabs [data-view="${v}"]`).forEach(x => x.remove());
+    const sv = $("view-" + v);
+    if (sv) sv.style.display = "none";
+  });
 }
 function activateView(view){
-  if (view === "settings" && HIDE_SETTINGS) return;
-  // 设置页只给管理员（登录前 CURRENT_USER 为 undefined，同样拦住）
-  if (view === "settings" && (!CURRENT_USER || CURRENT_USER.role !== "admin")) return;
+  if (isAdminView(view) && HIDE_SETTINGS) return;
+  // 设置 / 账号管理只给管理员（登录前 CURRENT_USER 为 undefined，同样拦住）
+  if (isAdminView(view) && (!CURRENT_USER || CURRENT_USER.role !== "admin")) return;
   const btn = document.querySelector(`.tabs [data-view="${view}"]`);
   if (!btn || !$("view-" + view)) return;
   document.querySelectorAll(".tabs [data-view]").forEach(x => x.setAttribute("aria-selected","false"));
@@ -130,8 +135,8 @@ function activateView(view){
 }
 document.querySelectorAll(".tabs [data-view]").forEach(b => {
   b.addEventListener("click", () => {
-    if (b.dataset.view === "settings" && HIDE_SETTINGS) return;
-    if (b.dataset.view === "settings" && (!CURRENT_USER || CURRENT_USER.role !== "admin")) return;
+    if (isAdminView(b.dataset.view) && HIDE_SETTINGS) return;
+    if (isAdminView(b.dataset.view) && (!CURRENT_USER || CURRENT_USER.role !== "admin")) return;
     document.querySelectorAll(".tabs [data-view]").forEach(x => x.setAttribute("aria-selected","false"));
     document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
     b.setAttribute("aria-selected","true");
@@ -139,7 +144,8 @@ document.querySelectorAll(".tabs [data-view]").forEach(b => {
     history.replaceState(null, "", "#" + b.dataset.view);
     window.scrollTo({top:0,behavior:"smooth"});
     if (typeof taskbarSync === "function") taskbarSync();
-    if (b.dataset.view === "settings"){ loadSettings(); loadWfList(); loadUsers(); }
+    if (b.dataset.view === "settings"){ loadSettings(); loadWfList(); }
+    if (b.dataset.view === "users") loadUsers();
   });
 });
 /* 支持直接用 #tts / #video / #image / #settings 打开指定页 */
@@ -2261,11 +2267,13 @@ function authError(msg){
   e.hidden = !msg;
 }
 
-/* 设置页开关：只切显隐，不删节点（设置页内部控件绑定在别处，删了会抛空指针） */
-function setSettingsVisible(show){
-  document.querySelectorAll('.tabs [data-view="settings"]').forEach(x => { x.style.display = show ? "" : "none"; });
-  const sv = $("view-settings");
-  if (sv) sv.style.display = show ? "" : "none";
+/* 设置页 / 账号管理入口的显隐：只切显隐，不删节点（内部控件绑定在别处，删了会抛空指针） */
+function setAdminViewsVisible(show){
+  ADMIN_VIEWS.forEach(v => {
+    document.querySelectorAll(`.tabs [data-view="${v}"]`).forEach(x => { x.style.display = show ? "" : "none"; });
+    const sv = $("view-" + v);
+    if (sv) sv.style.display = show ? "" : "none";
+  });
 }
 
 /* 按角色调整界面：普通用户看不到「设置」入口，只能用图片/视频/语音 */
@@ -2282,8 +2290,8 @@ function applyRole(){
     $("userbox").hidden = true;
   }
   if (!HIDE_SETTINGS){
-    setSettingsVisible(isAdmin);
-    if (!isAdmin && location.hash === "#settings"){
+    setAdminViewsVisible(isAdmin);
+    if (!isAdmin && (location.hash === "#settings" || location.hash === "#users")){
       document.querySelector('.tabs [data-view="image"]')?.click();
     }
   }
@@ -2375,6 +2383,8 @@ async function loadUsers(){
     CURRENT_USER = null;
     location.reload();
   });
+  const ur = $("user-reload");
+  if (ur) ur.addEventListener("click", () => loadUsers());
   checkAuth();
 })();
 

@@ -47,6 +47,8 @@
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg>语音</button>
     <button role="tab" data-view="settings" aria-selected="false">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>设置</button>
+    <button role="tab" data-view="users" aria-selected="false">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>账号管理</button>
   </nav>
   <div class="topbar-r">
     <span class="srv" id="srv-comfy"><i></i>ComfyUI</span>
@@ -456,24 +458,38 @@
       </div>
     </div>
 
+    <div class="foot">
+      <a href="/docs" target="_blank">API 文档（Swagger）</a>
+      <a href="https://github.com/comfyanonymous/ComfyUI" target="_blank">ComfyUI 原项目</a>
+      <a href="https://github.com/index-tts/index-tts" target="_blank">IndexTTS 原项目</a>
+      <span>本机 AI 工坊 v0.2.0 · MIT</span>
+    </div>
+  </section>
+
+  <!-- ════════════════ 账号管理（仅管理员） ════════════════ -->
+  <section class="view" id="view-users">
+    <div class="hero compact">
+      <div class="hero-mark"><b>ACCOUNTS</b> 角色决定能看到哪些页面</div>
+      <h1>谁在用这台机器。</h1>
+      <p>管理员拥有设置与账号管理；普通用户只能使用图片、视频、语音。</p>
+    </div>
+
     <div class="panel">
-      <div class="phead"><h3>账号管理</h3><span class="sub">USERS · 管理员可调整角色</span></div>
+      <div class="phead"><h3>账号列表</h3><span class="sub">USERS · 管理员可调整角色</span></div>
       <div class="pbody" style="padding:0">
         <table class="tbl">
           <thead><tr><th>账号</th><th>角色</th><th style="width:96px">操作</th></tr></thead>
           <tbody id="user-tbody"><tr><td colspan="3" style="color:var(--ink-3)">加载中…</td></tr></tbody>
         </table>
       </div>
-      <div class="pbody" style="padding-top:0">
-        <span class="hint" style="margin:0">普通用户只能用图片 / 视频 / 语音；管理员额外拥有本页设置与账号管理。</span>
+      <div class="pbody" style="padding-top:0;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <button class="btn" id="user-reload" type="button">刷新列表</button>
+        <span class="hint" style="margin:0">系统至少保留一个管理员；被降级的账号刷新页面后立即失去设置与账号管理入口。</span>
       </div>
     </div>
 
     <div class="foot">
-      <a href="/docs" target="_blank">API 文档（Swagger）</a>
-      <a href="https://github.com/comfyanonymous/ComfyUI" target="_blank">ComfyUI 原项目</a>
-      <a href="https://github.com/index-tts/index-tts" target="_blank">IndexTTS 原项目</a>
-      <span>本机 AI 工坊 v0.2.0 · MIT</span>
+      <span>本机 AI 工坊 · 账号与权限</span>
     </div>
   </section>
 </main>
