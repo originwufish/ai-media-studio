@@ -2326,11 +2326,12 @@ function authInfo(msg){
 }
 
 /* 设置页 / 账号管理入口的显隐：只切显隐，不删节点（内部控件绑定在别处，删了会抛空指针） */
-function setAdminViewsVisible(show){
+function setAdminViewsVisible(show, settingsOnly){
   ADMIN_VIEWS.forEach(v => {
-    document.querySelectorAll(`.tabs [data-view="${v}"]`).forEach(x => { x.style.display = show ? "" : "none"; });
+    const vis = show || (settingsOnly && v === "settings");
+    document.querySelectorAll(`.tabs [data-view="${v}"]`).forEach(x => { x.style.display = vis ? "" : "none"; });
     const sv = $("view-" + v);
-    if (sv) sv.style.display = show ? "" : "none";
+    if (sv) sv.style.display = vis ? "" : "none";
   });
 }
 
@@ -2348,9 +2349,11 @@ function applyRole(){
     $("userbox").hidden = true;
   }
   if (!HIDE_SETTINGS){
-    setAdminViewsVisible(isAdmin);
+    /* 静态站还没接后端：只保留「设置」入口（点它就是填后端地址），账号管理仍然要登录 */
+    setAdminViewsVisible(isAdmin, !isAdmin && STATIC_DEMO && NEED_CONNECT);
     if (!isAdmin && (location.hash === "#settings" || location.hash === "#users")){
-      document.querySelector('.tabs [data-view="image"]')?.click();
+      if (!(STATIC_DEMO && NEED_CONNECT && location.hash === "#settings"))
+        document.querySelector('.tabs [data-view="image"]')?.click();
     }
   }
 }
@@ -2395,7 +2398,7 @@ async function submitAuth(){
 }
 
 async function checkAuth(){
-  if (STATIC_DEMO) return;                       // 纯静态演示没有后端，也不校验
+  if (STATIC_DEMO){ applyRole(); return; }        // 纯静态演示没有后端：只收拾一下入口显隐
   if (USE_TOKEN && !getToken()){                 /* 跨域且没有 token：直接开闸，别打无意义的请求 */
     applyRole();
     openAuthGate("login");
@@ -2594,9 +2597,7 @@ async function copyText(text){
 }
 function initConnectUI(){
   const gate = $("connectw");
-  /* 只有静态托管的构建、且还没连后端时才露出「连接后端」 */
-  const cbtn = $("connect-btn");
-  if (cbtn) cbtn.hidden = !(NEED_CONNECT && !API_BASE);
+  /* 顶栏不再挂「连接后端」按钮：和本机站一样只有 tab，入口统一在「设置」里 */
   const open = () => {
     if (!gate) return;
     gate.hidden = false;
