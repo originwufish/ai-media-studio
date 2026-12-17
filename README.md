@@ -173,6 +173,7 @@ npm run build                    # 生产：构建到 dist/，由 server.py 直�
 - 密码用 PBKDF2-HMAC-SHA256（20 万轮 + 随机盐）存哈希；会话是 HttpOnly Cookie，默认 7 天
 - 登录态也支持 `Authorization: Bearer <token>`，前端托管在别的域时可改用 token 方式
 - 想重新指定管理员：管理员在「账号管理」页点「设为管理员 / 降为普通」；系统至少保留一个管理员
+- 账号处置三件套全在这一页：`待审核` 行可「通过 / 拒绝」；`正常` 行可「停用」（变 `rejected`，登录立刻 403，随时可再「通过」恢复）；任意非本人账号可「删除」（连带清会话，不可恢复）。当前登录的自己那行不显示停用/删除按钮，后端也会拦
 
 ### 注册审批流程
 
@@ -200,7 +201,7 @@ AMS_SMTP_USER=2857299831@qq.com
 AMS_SMTP_PASS=你的授权码
 ```
 
-接口：`POST /api/auth/register`、`POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/auth/me`、`GET /api/auth/users`（管理员，附带 `pending` / `mailReady` / `adminEmail`）、`POST /api/auth/users/{id}/role`（管理员）、`POST /api/auth/users/{id}/approve`（管理员，body `{"approve":true|false}`）、`GET /api/auth/review`（免登录，邮件里的审批链接）。未登录访问其他 `/api/*` 返回 401。
+接口：`POST /api/auth/register`、`POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/auth/me`、`GET /api/auth/users`（管理员，附带 `pending` / `mailReady` / `adminEmail`）、`POST /api/auth/users/{id}/role`（管理员）、`POST /api/auth/users/{id}/approve`（管理员，body `{"approve":true|false}`，`false` 即拒绝/停用）、`DELETE /api/auth/users/{id}`（管理员，删账号并清其会话，不能删自己、不能删最后一个管理员）、`GET /api/auth/review`（免登录，邮件里的审批链接）。未登录访问其他 `/api/*` 返回 401。
 
 ## 部署
 
