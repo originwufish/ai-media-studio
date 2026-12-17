@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:pages": "VITE_BASE=/ai-media-studio/ vite build",
     "preview": "vite preview"
   },
   "devDependencies": {

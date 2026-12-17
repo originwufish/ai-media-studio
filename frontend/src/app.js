@@ -5,6 +5,41 @@ import { t, initI18n, setI18nText } from "./i18n.js";
 
 const $ = id => document.getElementById(id);
 
+/* ═══ 部署形态：同源直连 vs 静态托管 + 远端后端 ═══
+ * 默认（本机 / 服务器整站部署）不注入任何配置，全部走同源相对路径。
+ * GitHub Pages 版由 public/runtime-config.js 注入：
+ *   window.__AMS__ = { apiBase:"https://后端域名", assetBase:"/ai-media-studio/static/", hideSettings:true }
+ * 三者的含义：
+ *   apiBase      后端根地址，留空=同源
+ *   assetBase    词库/示例媒体目录，Pages 上指向构建产物里的 static/
+ *   hideSettings 隐藏「设置」页（公网演示不暴露工作流与地址配置） */
+const AMS = window.__AMS__ || {};
+const API_BASE = String(AMS.apiBase || "").replace(/\/+$/, "");
+const ASSET_BASE = AMS.assetBase || "/static/";
+const HIDE_SETTINGS = !!AMS.hideSettings;
+
+/** 静态素材地址：本地走后端 /static，Pages 走打包出的 static/ */
+function asset(p){ return ASSET_BASE + String(p).replace(/^\/+/, ""); }
+
+/** 混用两种来源的地址（预置历史里既有 /static/samples 又有 /output）统一转一次 */
+function mediaUrl(u){
+  if (!u) return u;
+  return u.startsWith("/static/") ? asset(u.slice(8)) : fixUrl(u);
+}
+
+/** 后端返回 /output、/voices、/media-fallback 这类相对路径，跨域部署要补上后端域名 */
+function fixUrl(u){
+  if (!API_BASE || typeof u !== "string") return u;
+  return /^\/(output|voices|media-fallback|static)\//.test(u) ? API_BASE + u : u;
+}
+/** 递归改写响应里的资源地址，所有渲染点都不用单独处理 */
+function fixDeep(o){
+  if (!API_BASE || o == null) return o;
+  if (typeof o === "string") return fixUrl(o);
+  if (Array.isArray(o)){ for (let i = 0; i < o.length; i++) o[i] = fixDeep(o[i]); return o; }
+  if (typeof o === "object"){ for (const k of Object.keys(o)) o[k] = fixDeep(o[k]); }
+  return o;
+}
 function toast(msg, ok = true){
   const d = document.createElement("div");
   d.className = "toast" + (ok ? "" : " err");
@@ -14,13 +49,14 @@ function toast(msg, ok = true){
   setTimeout(() => d.remove(), 3600);
 }
 async function api(url, opts = {}){
-  const r = await fetch(url, opts);
+  const full = API_BASE && url.startsWith("/") ? API_BASE + url : url;
+  const r = await fetch(full, opts);
   if (!r.ok){
     let detail = `HTTP ${r.status}`;
     try { detail = (await r.json()).detail || detail; } catch {}
     throw new Error(detail);
   }
-  return r.json();
+  return fixDeep(await r.json());
 }
 function setBusy(btn, on){
   btn.disabled = on;
@@ -58,7 +94,14 @@ function applyTheme(t){
 
 
 /* ── 主 Tab ── */
+/* 公网演示版：整块「设置」从导航与 DOM 里摘掉，避免访客看到工作流/地址配置 */
+if (HIDE_SETTINGS){
+  document.querySelectorAll('.tabs [data-view="settings"]').forEach(x => x.remove());
+  const sv = $("view-settings");
+  if (sv) sv.remove();
+}
 function activateView(view){
+  if (view === "settings" && HIDE_SETTINGS) return;
   const btn = document.querySelector(`.tabs [data-view="${view}"]`);
   if (!btn || !$("view-" + view)) return;
   document.querySelectorAll(".tabs [data-view]").forEach(x => x.setAttribute("aria-selected","false"));
@@ -68,6 +111,7 @@ function activateView(view){
 }
 document.querySelectorAll(".tabs [data-view]").forEach(b => {
   b.addEventListener("click", () => {
+    if (b.dataset.view === "settings" && HIDE_SETTINGS) return;
     document.querySelectorAll(".tabs [data-view]").forEach(x => x.setAttribute("aria-selected","false"));
     document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
     b.setAttribute("aria-selected","true");
@@ -137,7 +181,7 @@ async function loadExamples(){
   const grid = $("ex-grid");
   if (!grid) return;
   try {
-    const r = await fetch("/static/prompts.json?v=" + Date.now(), { cache: "no-store" });
+    const r = await fetch(asset("prompts.json") + "?v=" + Date.now(), { cache: "no-store" });
     if (!r.ok) throw new Error("HTTP " + r.status);
     exList = await r.json();
     /* 字段映射：prompts.json 是 {category, image}，渲染需要 {cat, img}。
@@ -147,7 +191,7 @@ async function loadExamples(){
       x.cat = CAT_MAP[(x.category || "").toLowerCase()] || "app";
       /* 卡片角标跟筛选按钮用同一套中文分类名，别把 prompts.json 里的英文 category 直接显示出来 */
       x.catLabel = (EX_CATS.find(([id]) => id === x.cat) || ["", x.category || ""])[1];
-      x.img = x.image ? "/static" + x.image : (x.img || null);
+      x.img = x.image ? asset(x.image) : (x.img || null);
       x.prompt = x.prompt || x.promptPreview || "";
     });
     const cnt = $("ex-cnt");
@@ -352,7 +396,7 @@ async function loadVideoExamples(){
   const grid = $("vex-grid");
   if (!grid) return;
   try {
-    const r = await fetch("/static/video-prompts.json?v=" + Date.now(), { cache: "no-store" });
+    const r = await fetch(asset("video-prompts.json") + "?v=" + Date.now(), { cache: "no-store" });
     if (!r.ok) throw new Error("HTTP " + r.status);
     /* video-prompts.json 原始字段 → 示例卡字段（cat/thumb/clip/dur/prompt/title）。
        媒体文件在 frontend/ 根目录（参考图N.png / 结果N.mp4），统一 /static/ 前缀 */
@@ -364,11 +408,11 @@ async function loadVideoExamples(){
       dur: x.duration,
       mode: x.mode,
       aspect: x.aspect,
-      images: (x.images || []).map(u => "/static/" + u),
-      thumb: (x.images && x.images[0]) ? "/static/" + x.images[0] : null,
-      clip: x.video ? "/static/" + x.video : null,
+      images: (x.images || []).map(u => asset(u)),
+      thumb: (x.images && x.images[0]) ? asset(x.images[0]) : null,
+      clip: x.video ? asset(x.video) : null,
       /* 首帧封面：列表卡用它代替 <video>，避免只拉 metadata 时空白，也省流量 */
-      cover: x.cover ? "/static/" + x.cover : null,
+      cover: x.cover ? asset(x.cover) : null,
     }));
     const cnt = $("vex-cnt");
     if (cnt) cnt.textContent = vexList.length;
@@ -620,8 +664,11 @@ function onStepProgress(nid, v, m){
 }
 
 function connectComfyWs(){
-  const proto = location.protocol === "https:" ? "wss" : "ws";
-  const wsUrl = `${proto}://${location.host}/ws/progress`;
+  /* 跨域部署（Pages + 远端后端）时 WebSocket 必须跟着后端域名走，否则连到静态站自己 */
+  const base = API_BASE
+    ? API_BASE.replace(/^http/, "ws")
+    : `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
+  const wsUrl = `${base}/ws/progress`;
   comfyWs = new WebSocket(wsUrl);
   comfyWs.onmessage = (e) => {
     try {
@@ -1306,7 +1353,7 @@ function restoreHistory(){
 /* ── 预置历史：真机跑出来的几条结果，首次打开就落进本地历史（之后和真实结果一样增删）── */
 async function seedDemoHistory(){
   try {
-    const r = await fetch("/static/demo-history.json?v=" + Date.now(), { cache: "no-store" });
+    const r = await fetch(asset("demo-history.json") + "?v=" + Date.now(), { cache: "no-store" });
     if (!r.ok) return;
     const list = await r.json();
     const store = histLoad();
@@ -1324,7 +1371,7 @@ async function seedDemoHistory(){
         continue;
       }
       const info = {
-        url: d.url, name: d.name, kind: d.kind, tag: d.kind === "video" ? "视频" : "图片",
+        url: mediaUrl(d.url), name: d.name, kind: d.kind, tag: d.kind === "video" ? "视频" : "图片",
         at: new Date(Date.now() - (d.agoHours || 6) * 3600 * 1000),
         modeLabel: d.mode, prompt: d.prompt || "", chips: d.chips || [],
         duration: d.duration || 0, params: null,

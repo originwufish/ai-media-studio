@@ -8,7 +8,8 @@ and the ComfyUI broadcast lifespan are untouched.
 import os
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import main as _main
@@ -19,6 +20,31 @@ _frontend = os.path.abspath(os.path.join(os.path.dirname(_main.__file__), "..", 
 
 def server() -> FastAPI:
     app = FastAPI(title=_main.app.title, description=_main.app.description, version=_main.app.version)
+
+    # ── 跨域：前端被托管在 GitHub Pages 之类的另一个域时，必须放行 API 调用 ──
+    # CORS_ORIGINS 逗号分隔，默认 *（公开演示）。生产可收紧成自己的站点域名。
+    _origins = [o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_origins,
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["*"],
+    )
+
+    # ── 公开演示模式：前端 pages 版隐藏设置页，后端也要把配置类接口关掉，不然直接 curl 就能拿到内网地址 ──
+    _public = os.environ.get("AMS_PUBLIC_MODE", "0").strip().lower() not in ("0", "", "false", "no")
+
+    @app.middleware("http")
+    async def _public_guard(request, call_next):
+        if _public and request.url.path.startswith(("/api/config", "/api/workflows")):
+            return JSONResponse(
+                {"detail": "公开演示模式：配置接口已关闭"},
+                status_code=403,
+                headers={"Access-Control-Allow-Origin": "*"},
+            )
+        return await call_next(request)
 
     # copy exception handlers
     for cls, handler in _main.app.exception_handlers.items():
@@ -41,6 +67,14 @@ def server() -> FastAPI:
     # hashed build assets
     if os.path.isdir(os.path.join(_dist, "assets")):
         app.mount("/assets", StaticFiles(directory=os.path.join(_dist, "assets")), name="dist-assets")
+
+    # 运行时部署配置（dist 根，未挂载静态目录，单独给一条路由；不允许缓存，改配置即生效）
+    @app.get("/runtime-config.js", include_in_schema=False)
+    async def _runtime_config():
+        p = os.path.join(_dist, "runtime-config.js")
+        if os.path.isfile(p):
+            return FileResponse(p, media_type="application/javascript", headers=_no_cache)
+        raise HTTPException(404)
 
     # SPA fallback for deep links (hash is client-side; this catches rare non-API 404s)
     @app.get("/{full_path:path}", include_in_schema=False)

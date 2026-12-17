@@ -1,8 +1,11 @@
 import { defineConfig } from 'vite';
+import fs from 'node:fs';
+import path from 'node:path';
 
 export default defineConfig({
   root: __dirname,
-  base: '/',
+  /* 站根部署用 "/"；GitHub Pages 项目页是子路径，构建时传 VITE_BASE=/ai-media-studio/ */
+  base: process.env.VITE_BASE || '/',
   build: {
     outDir: 'dist',
     emptyOutDir: true,
@@ -11,6 +14,17 @@ export default defineConfig({
       input: 'index.html',
     },
   },
+  plugins: [
+    {
+      /* GitHub Pages 没有 SPA 回退，深链或刷新会 404；构建完把 index.html 复一份当 404 页 */
+      name: 'ams-pages-404',
+      closeBundle(){
+        const dist = path.join(__dirname, 'dist');
+        const idx = path.join(dist, 'index.html');
+        if (fs.existsSync(idx)) fs.copyFileSync(idx, path.join(dist, '404.html'));
+      },
+    },
+  ],
   server: {
     // 开发时代理后端 API，避免跨域
     proxy: {
