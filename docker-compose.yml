@@ -27,6 +27,9 @@ services:
       - WORKFLOW_MINIMAX=${WORKFLOW_MINIMAX:-Minimax_all_enhance.json}
       - WORKFLOW_ACE=${WORKFLOW_ACE:-audio_ace_step_1_5_checkpoint.json}
       - OUTPUT_DIR=/app/backend/output
+      # 公网演示：前端托管在 Pages 等外部域时打开跨域；AMS_PUBLIC_MODE=1 关闭配置类接口
+      - CORS_ORIGINS=${CORS_ORIGINS:-*}
+      - AMS_PUBLIC_MODE=${AMS_PUBLIC_MODE:-0}
     restart: unless-stopped
 
 volumes:
