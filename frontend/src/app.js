@@ -16,10 +16,18 @@ const $ = id => document.getElementById(id);
 const AMS = window.__AMS__ || {};
 const API_BASE = String(AMS.apiBase || "").replace(/\/+$/, "");
 const ASSET_BASE = AMS.assetBase || "/static/";
+/* 大体积媒体（示例成片）可以单独指向后端，避免把几十 MB 视频塞进静态托管 */
+const MEDIA_BASE = AMS.mediaBase || ASSET_BASE;
 const HIDE_SETTINGS = !!AMS.hideSettings;
+/* 纯静态演示（Pages 只放前端、后端没接入）：不连 WS、不探活，生成请求直接给出明确提示，
+   避免公网站点刷一屏 404 与 WebSocket 重连噪音 */
+const STATIC_DEMO = !!AMS.staticDemo;
 
 /** 静态素材地址：本地走后端 /static，Pages 走打包出的 static/ */
 function asset(p){ return ASSET_BASE + String(p).replace(/^\/+/, ""); }
+
+/** 大体积示例媒体（视频成片）走 MEDIA_BASE，通常指回后端 */
+function media(p){ return MEDIA_BASE + String(p).replace(/^\/+/, ""); }
 
 /** 混用两种来源的地址（预置历史里既有 /static/samples 又有 /output）统一转一次 */
 function mediaUrl(u){
@@ -49,6 +57,11 @@ function toast(msg, ok = true){
   setTimeout(() => d.remove(), 3600);
 }
 async function api(url, opts = {}){
+  if (STATIC_DEMO){
+    const e = new Error("演示站只提供词库与示例浏览，生成请本地部署后端");
+    e.staticDemo = true;
+    throw e;
+  }
   const full = API_BASE && url.startsWith("/") ? API_BASE + url : url;
   const r = await fetch(full, opts);
   if (!r.ok){
@@ -94,11 +107,11 @@ function applyTheme(t){
 
 
 /* ── 主 Tab ── */
-/* 公网演示版：整块「设置」从导航与 DOM 里摘掉，避免访客看到工作流/地址配置 */
+/* 公网演示版：只摘掉导航入口，DOM 保留（设置页内部控件绑定在别处，删掉会抛空指针） */
 if (HIDE_SETTINGS){
   document.querySelectorAll('.tabs [data-view="settings"]').forEach(x => x.remove());
   const sv = $("view-settings");
-  if (sv) sv.remove();
+  if (sv) sv.style.display = "none";
 }
 function activateView(view){
   if (view === "settings" && HIDE_SETTINGS) return;
@@ -410,7 +423,7 @@ async function loadVideoExamples(){
       aspect: x.aspect,
       images: (x.images || []).map(u => asset(u)),
       thumb: (x.images && x.images[0]) ? asset(x.images[0]) : null,
-      clip: x.video ? asset(x.video) : null,
+      clip: x.video ? media(x.video) : null,
       /* 首帧封面：列表卡用它代替 <video>，避免只拉 metadata 时空白，也省流量 */
       cover: x.cover ? asset(x.cover) : null,
     }));
@@ -592,8 +605,13 @@ async function checkHealth(){
   } catch { srv("comfy", false); srv("tts", false); }
 }
 function srv(n, ok){ $("srv-" + n).className = "srv " + (ok ? "ok" : "err"); }
-checkHealth();
-setInterval(checkHealth, 30000);
+if (STATIC_DEMO){
+  srv("comfy", false); srv("tts", false);
+  document.querySelectorAll("#srv-comfy, #srv-tts").forEach(el => { el.title = "演示站未接入后端"; });
+} else {
+  checkHealth();
+  setInterval(checkHealth, 30000);
+}
 
 /* ── ComfyUI 进度：纯事件驱动（无时间兜底，便于验证 progress_state 准确性）── */
 let comfyWs = null, comfyWsRetry = 0;
@@ -672,7 +690,8 @@ function connectComfyWs(){
   comfyWs = new WebSocket(wsUrl);
   comfyWs.onmessage = (e) => {
     try {
-      const d = JSON.parse(e.data);
+      /* WS 推送的 result 里也带 /output/xxx 这类相对地址，跨域部署要补后端域名 */
+      const d = fixDeep(JSON.parse(e.data));
       const t = d.type, data = d.data || {};
       /* 只跟本次提交的 prompt 走：后端广播不区分任务，别的任务（或别的标签页）的
          execution_success 会把当前卡片直接顶到 100%。submitted 时锁定 prompt_id。 */
@@ -722,7 +741,7 @@ function connectComfyWs(){
     setTimeout(connectComfyWs, Math.min(30000, 1000 * comfyWsRetry));
   };
 }
-connectComfyWs();
+if (!STATIC_DEMO) connectComfyWs();   // 静态演示没有后端 WS，不连也不重试
 
 /* ── 本次任务卡：任务列表顶部那张，生成中 / 完成 / 失败 都落在这里 ── */
 let aTimer = null;
@@ -1655,14 +1674,13 @@ function autoGrowTA(el){
   el.style.height = Math.max(minH, Math.min(maxH, need)) + "px";
   el.style.overflowY = need > maxH + 1 ? "auto" : "hidden";
 }
-/* 字数提示：四处输入框统一上限 1200 字 */
-const TA_LIMIT = 1200;
-["t2i-prompt", "edit-prompt", "t2v-prompt", "tts-text"].forEach((id) => {
+/* 字数提示：图片/视频提示词不再截断，只显示字数；语音文本仍限 1200（上游接口有长度约束） */
+const TA_LIMITS = { "t2i-prompt": 0, "edit-prompt": 0, "t2v-prompt": 0, "tts-text": 1200 };
+Object.entries(TA_LIMITS).forEach(([id, limit]) => {
   const el = $(id);
   if (!el) return;
-  const limit = TA_LIMIT;
   el.dataset.maxh = id === "t2i-prompt" ? "360" : "300";
-  if (limit) el.maxLength = limit;
+  if (limit) el.maxLength = limit; else el.removeAttribute("maxlength");
   const tip = document.createElement("div");
   tip.className = "charcount";
   el.insertAdjacentElement("afterend", tip);
@@ -1714,7 +1732,7 @@ const aexList = [
   { name: "预置音色 · 小宝", voice: "bxf", text: "大家好，我是小宝，欢迎使用本机 AI 工坊。" },
   { name: "预置音色 · 小曹", voice: "cyj", text: "这条语音用预置音色直接生成，点载入可以复现。" },
   { name: "语音克隆 · 参考音色01", voice: "示例音色01", ref: "示例音色01.wav", refUrl: "/voices/refs/示例音色01.wav", refDur: "4.7s", text: "这条语音用上传的参考音频克隆音色生成。" },
-  { name: "语音克隆 · 参考音色02", voice: "示例音色02", ref: "示例音色02.wav", refUrl: "/voices/refs/示例音色02.wav", refDur: "10.1s", text: "上传五到十五秒的干净人声，模型就会照着这个音色念。" },
+  { name: "语音克隆 · 参考音色02", voice: "示例音色02", ref: "示例音色02.wav", refUrl: "/voices/refs/示例音色02.wav", refDur: "10.1s", text: "上传三到七秒的干净人声，模型就会照着这个音色念。" },
 ];
 
 async function loadVoices(){
@@ -1894,7 +1912,7 @@ $("tts-go").addEventListener("click", async () => {
   fd.append("volume", $("tts-vol").value || "1.0");
   fd.append("emotion", $("tts-emo").value || "");
   if (ttsMode.cur === "clone"){
-    if (!ttsRefFile) return toast("请先上传一段 5~15 秒的参考人声", false);
+    if (!ttsRefFile) return toast("请先上传一段三到七秒的干净人声", false);
     fd.append("prompt_audio", ttsRefFile);
   } else {
     if (!curVoice.key) return toast("请先从音色库里选一个音色", false);

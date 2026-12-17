@@ -201,6 +201,40 @@ npm run build                    # 生产：构建到 dist/，由 server.py 直�
 
 **资源参考**：Web 层 2 核 4GB 足够（镜像约 400MB）；ComfyUI 侧跑 Z-Image / Qwen Image 2.1 / MiniMax H3 建议 24GB 显存起步；8 秒 H3 视频单卡约 5–15 分钟。
 
+**拓扑 C：前端上 GitHub Pages，后端公网可达**——前端变成纯静态托管（免费、带 HTTPS），Web 层仍留在内网，靠隧道或端口映射暴露成 HTTPS 域名。适合「给外部的人看页面 + 用自己机器算」的演示场景，注意浏览器在 `https` 页面里只能请求 `https` 后端。
+
+```
+  浏览器 ──https──► originwufish.github.io/ai-media-studio   （静态包，无后端）
+                          │  fetch / ws 带上 runtime-config 里的 apiBase
+                          ▼
+                 https://<隧道域名> ──► 内网 Web 层 :8080 ──► ComfyUI / IndexTTS2
+```
+
+---
+
+### 发布到 GitHub Pages（只托管前端）
+
+构建产物与本地 `dist` 分开存放（`dist-pages`），打 Pages 包不会覆盖本地正在用的前端；`runtime-config.js` 在运行时注入后端地址，改地址不需要重新构建。
+
+```powershell
+# 纯静态演示：词库 + 示例历史可浏览，生成按钮提示「请本地部署后端」
+.\deploy-pages.ps1 -Token $env:GITHUB_TOKEN
+
+# 后端已暴露到公网时：生成能力直接可用
+.\deploy-pages.ps1 -Token $env:GITHUB_TOKEN -ApiBase https://your-tunnel-domain
+```
+
+脚本做三件事：`VITE_BASE=/ai-media-studio/` + `AMS_PAGES=1` 构建到 `frontend/dist-pages` → 按 `-ApiBase` 重写 `runtime-config.js` → 强推 `gh-pages` 分支。Pages 构建完成后访问 `https://<用户名>.github.io/ai-media-studio/`。
+
+`runtime-config.js` 的四个开关：
+
+| 字段 | 作用 |
+|---|---|
+| `apiBase` | 后端根地址；留空即纯静态演示 |
+| `assetBase` | 词库与示例媒体目录，Pages 版指向 `/ai-media-studio/static/` |
+| `mediaBase` | 大体积成片所在目录，可单独指回后端 |
+| `hideSettings` / `staticDemo` | 隐藏「设置」页 / 关闭 WS 与探活，避免公网页面刷 404 |
+
 ---
 
 ### 方式一：Docker（Linux 推荐，Windows 用 Docker Desktop）

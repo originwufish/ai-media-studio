@@ -35,9 +35,13 @@ Thumbs.db
 
 # 旧版本备份目录（本地保留，不入库，避免污染 GitHub 语言统计）
 archive/
+_backup/
 
 # Dev scratch
 frontend/src/app.js.part*
 frontend/prompts.backup.json
 frontend/_cdp_test.mjs
 backend/voices/_removed/
+
+# Pages 构建产物（与本地 dist 分开，由 deploy-pages.ps1 生成，只推 gh-pages）
+frontend/dist-pages/
