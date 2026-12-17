@@ -41,8 +41,9 @@ export default defineConfig({
         if (!fs.existsSync(idx)) return;
         fs.copyFileSync(idx, path.join(dist, '404.html'));
 
-        /* Pages 构建：把词库与示例图片复制进 dist/static/，让演示页不依赖后端带宽
-           （视频成片仍走后端，由 runtime-config 的 mediaBase 指定） */
+        /* Pages 构建：把词库与示例素材复制进 dist/static/，让演示页不依赖后端
+           后端把 /static 映射到 frontend 根目录，所以成片 mp4 与参考图和根目录平级，
+           这里也压平复制到 dist/static/ 根，路径才能与 video-prompts.json 对得上 */
         if (process.env.AMS_PAGES){
           const dst = path.join(dist, 'static');
           const items = ['prompts.json', 'video-prompts.json', 'demo-history.json',
@@ -52,6 +53,11 @@ export default defineConfig({
             const s = path.join(__dirname, it);
             if (fs.existsSync(s)) copyRec(s, path.join(dst, it));
           }
+          // 根目录下的示例成片与参考图（参考图1.png / 结果1.mp4 …）
+          const flat = fs.readdirSync(__dirname)
+            .filter(f => /\.(mp4|webm)$/i.test(f) || /^参考图.*\.(png|jpe?g|webp)$/i.test(f));
+          for (const f of flat) fs.copyFileSync(path.join(__dirname, f), path.join(dst, f));
+          console.log(`[pages] 静态素材：目录 ${items.length} 项 + 根目录媒体 ${flat.length} 个`);
         }
       },
     },
