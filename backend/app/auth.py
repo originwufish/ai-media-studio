@@ -224,6 +224,23 @@ def decide(user_id: int, approve: bool) -> dict:
     return _row_to_user(row)
 
 
+def delete_user(user_id: int, actor_id: Optional[int] = None) -> dict:
+    """删账号：连带清掉它的会话。不能删自己，也不能删掉最后一个管理员。"""
+    with _conn() as c:
+        row = c.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "账号不存在")
+        if actor_id is not None and int(row["id"]) == int(actor_id):
+            raise HTTPException(400, "不能删除当前登录的账号")
+        if row["role"] == "admin":
+            n = c.execute("SELECT COUNT(*) AS n FROM users WHERE role='admin'").fetchone()["n"]
+            if n <= 1:
+                raise HTTPException(400, "至少保留一个管理员")
+        c.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
+        c.execute("DELETE FROM users WHERE id=?", (user_id,))
+    return {"id": user_id, "username": row["username"], "deleted": True}
+
+
 def decide_by_token(token: str, approve: bool) -> Optional[dict]:
     """邮箱链接里点开的那条路径：凭 token 找账号，改状态。"""
     if not token:
@@ -421,3 +438,9 @@ def change_role(user_id: int, body: RoleIn, request: Request):
     if user_id == me_u["id"] and body.role != "admin":
         raise HTTPException(400, "不能把自己降级")
     return {"user": set_role(user_id, body.role)}
+
+
+@router.delete("/users/{user_id}")
+def remove_user(user_id: int, request: Request):
+    me_u = require_admin(request)
+    return delete_user(user_id, actor_id=me_u["id"])

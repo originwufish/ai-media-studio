@@ -940,3 +940,5 @@ label.ref-pick{display:inline-flex}
   background:var(--card-2);color:var(--ink-3);border:1px solid var(--line)}
 .ust.pending{color:#b26a00;border-color:#f0c98a;background:#fdf3e2}
 .ust.rejected{color:var(--err,#e5484d);border-color:#f0b4b4;background:#fdeeee}
+.btn-danger{color:var(--err,#e5484d);border-color:#f0b4b4}
+.btn-danger:hover{background:#fdeeee;border-color:var(--err,#e5484d)}

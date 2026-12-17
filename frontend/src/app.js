@@ -2369,15 +2369,20 @@ async function loadUsers(){
     const list = (d.users || []).slice().sort((a, b) => (a.status === "pending" ? -1 : 0) - (b.status === "pending" ? -1 : 0));
     tbody.innerHTML = list.map(u => {
       const st = STATUS[u.status] || STATUS.active;
+      const self = CURRENT_USER && u.id === CURRENT_USER.id;
       const acts = [];
       if (u.status === "pending" || u.status === "rejected")
         acts.push(`<button class="btn btn-sm btn-pri" data-uid="${u.id}" data-act="approve">通过</button>`);
       if (u.status === "pending")
         acts.push(`<button class="btn btn-sm" data-uid="${u.id}" data-act="reject">拒绝</button>`);
+      if (u.status === "active" && !self)
+        acts.push(`<button class="btn btn-sm" data-uid="${u.id}" data-act="reject">停用</button>`);
       if (u.status === "active")
         acts.push(`<button class="btn btn-sm" data-uid="${u.id}" data-act="role" data-role="${u.role === "admin" ? "user" : "admin"}">${u.role === "admin" ? "降为普通" : "设为管理员"}</button>`);
+      if (!self)
+        acts.push(`<button class="btn btn-sm btn-danger" data-uid="${u.id}" data-act="delete" data-name="${esc(u.username)}">删除</button>`);
       return `<tr>
-        <td>${esc(u.username)}${CURRENT_USER && u.id === CURRENT_USER.id ? ' <span class="hint" style="margin:0">（我）</span>' : ""}</td>
+        <td>${esc(u.username)}${self ? ' <span class="hint" style="margin:0">（我）</span>' : ""}</td>
         <td>${u.role === "admin" ? "管理员" : "普通用户"}</td>
         <td><span class="ust ${st[1]}">${st[0]}</span></td>
         <td>${acts.join(" ")}</td>
@@ -2397,6 +2402,10 @@ async function loadUsers(){
 
     tbody.querySelectorAll("button[data-uid]").forEach(b => b.addEventListener("click", async () => {
       const act = b.dataset.act;
+      const name = b.dataset.name || "该账号";
+      if (act === "delete" && !confirm(`删除账号「${name}」？它的登录会话会立刻失效，账号无法恢复。`)) return;
+      if (act === "reject" && b.closest("tr").querySelector(".ust").textContent === "正常"
+          && !confirm(`停用「${name}」？停用后无法登录，可在同一行点「通过」恢复。`)) return;
       b.disabled = true;
       try {
         if (act === "role"){
@@ -2405,12 +2414,15 @@ async function loadUsers(){
             body: JSON.stringify({ role: b.dataset.role }),
           });
           toast("角色已更新");
+        } else if (act === "delete"){
+          await api(`/api/auth/users/${b.dataset.uid}`, { method: "DELETE" });
+          toast(`已删除「${name}」`);
         } else {
           await api(`/api/auth/users/${b.dataset.uid}/approve`, {
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ approve: act === "approve" }),
           });
-          toast(act === "approve" ? "已通过，对方现在可以登录" : "已拒绝");
+          toast(act === "approve" ? "已通过，对方现在可以登录" : "已拒绝/停用");
         }
         loadUsers();
       } catch(e){ toast(e.message, false); b.disabled = false; }
