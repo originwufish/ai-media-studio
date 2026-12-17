@@ -2263,6 +2263,14 @@ function closeAuthGate(){
 }
 function authError(msg){
   const e = $("auth-err");
+  e.classList.remove("ok");
+  e.textContent = msg || "";
+  e.hidden = !msg;
+}
+/* 注册待审批这类「不是错误的状态提示」用绿色 */
+function authInfo(msg){
+  const e = $("auth-err");
+  e.classList.add("ok");
   e.textContent = msg || "";
   e.hidden = !msg;
 }
@@ -2312,6 +2320,15 @@ async function submitAuth(){
     });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.detail || ("HTTP " + r.status));
+
+    /* 注册后要等管理员审批：不登录，只在闸门里给出明确状态 */
+    if (d.pending){
+      $("auth-pass").value = "";
+      authInfo(`${d.message || "注册申请已提交，等待管理员审批"}${d.mailSent === false ? "。SMTP 未配置时管理员会在站内「账号管理」处理。" : ""}`);
+      authMode = "login";
+      return;
+    }
+
     CURRENT_USER = d.user;
     closeAuthGate();
     applyRole();
@@ -2342,32 +2359,64 @@ async function checkAuth(){
   } catch(e){ /* 后端不可达：不拦页面，健康检查那边会报红 */ }
 }
 
-/* 设置页里的账号管理（仅管理员能取到） */
+/* 账号管理页（仅管理员能取到）：待审批账号在前，可直接通过或拒绝 */
 async function loadUsers(){
   const tbody = $("user-tbody");
   if (!tbody) return;
+  const STATUS = { active: ["正常", ""], pending: ["待审核", "pending"], rejected: ["已拒绝", "rejected"] };
   try {
     const d = await api("/api/auth/users");
-    const list = d.users || [];
-    tbody.innerHTML = list.map(u => `
-      <tr>
+    const list = (d.users || []).slice().sort((a, b) => (a.status === "pending" ? -1 : 0) - (b.status === "pending" ? -1 : 0));
+    tbody.innerHTML = list.map(u => {
+      const st = STATUS[u.status] || STATUS.active;
+      const acts = [];
+      if (u.status === "pending" || u.status === "rejected")
+        acts.push(`<button class="btn btn-sm btn-pri" data-uid="${u.id}" data-act="approve">通过</button>`);
+      if (u.status === "pending")
+        acts.push(`<button class="btn btn-sm" data-uid="${u.id}" data-act="reject">拒绝</button>`);
+      if (u.status === "active")
+        acts.push(`<button class="btn btn-sm" data-uid="${u.id}" data-act="role" data-role="${u.role === "admin" ? "user" : "admin"}">${u.role === "admin" ? "降为普通" : "设为管理员"}</button>`);
+      return `<tr>
         <td>${esc(u.username)}${CURRENT_USER && u.id === CURRENT_USER.id ? ' <span class="hint" style="margin:0">（我）</span>' : ""}</td>
         <td>${u.role === "admin" ? "管理员" : "普通用户"}</td>
-        <td><button class="btn btn-sm" data-uid="${u.id}" data-role="${u.role === "admin" ? "user" : "admin"}">
-          ${u.role === "admin" ? "降为普通" : "设为管理员"}</button></td>
-      </tr>`).join("") || `<tr><td colspan="3" style="color:var(--ink-3)">还没有账号</td></tr>`;
+        <td><span class="ust ${st[1]}">${st[0]}</span></td>
+        <td>${acts.join(" ")}</td>
+      </tr>`;
+    }).join("") || `<tr><td colspan="4" style="color:var(--ink-3)">还没有账号</td></tr>`;
+
+    const pend = (d.pending || []).length;
+    const hint = $("user-hint");
+    if (hint){
+      if (pend && !d.mailReady)
+        hint.textContent = `有 ${pend} 个待审批账号。SMTP 未配置（AMS_SMTP_USER / AMS_SMTP_PASS），审批邮件没发出去，请在此页直接处理，或配好授权码后重新发起注册。`;
+      else if (pend)
+        hint.textContent = `有 ${pend} 个待审批账号，审批邮件已发到 ${d.adminEmail}，也可以在这里直接处理。`;
+      else
+        hint.textContent = `系统至少保留一个管理员；新注册的账号需审批后才能登录（审批通知发往 ${d.adminEmail}）。`;
+    }
+
     tbody.querySelectorAll("button[data-uid]").forEach(b => b.addEventListener("click", async () => {
+      const act = b.dataset.act;
+      b.disabled = true;
       try {
-        await api(`/api/auth/users/${b.dataset.uid}/role`, {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ role: b.dataset.role }),
-        });
-        toast("角色已更新");
+        if (act === "role"){
+          await api(`/api/auth/users/${b.dataset.uid}/role`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ role: b.dataset.role }),
+          });
+          toast("角色已更新");
+        } else {
+          await api(`/api/auth/users/${b.dataset.uid}/approve`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ approve: act === "approve" }),
+          });
+          toast(act === "approve" ? "已通过，对方现在可以登录" : "已拒绝");
+        }
         loadUsers();
-      } catch(e){ toast(e.message, false); }
+      } catch(e){ toast(e.message, false); b.disabled = false; }
     }));
   } catch(e){
-    tbody.innerHTML = `<tr><td colspan="3" style="color:var(--ink-3)">加载失败：${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="4" style="color:var(--ink-3)">加载失败：${esc(e.message)}</td></tr>`;
   }
 }
 

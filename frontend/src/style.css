@@ -931,5 +931,12 @@ label.ref-pick{display:inline-flex}
   background:var(--card-2);border:1px solid var(--line);color:var(--ink);outline:none}
 .auth-field input:focus{border-color:var(--acc,#e8573a)}
 .auth-err{font-size:12px;color:var(--err,#e5484d);margin:2px 0 10px;line-height:1.5}
+.auth-err.ok{color:#1a7f37}
 .auth-submit{width:100%;height:38px;margin-top:4px}
 .auth-hint{margin:14px 0 0;font-size:11.5px;line-height:1.6;color:var(--ink-3)}
+
+/* ═══ 账号列表：状态徽标 ═══ */
+.ust{display:inline-block;font-size:11.5px;padding:2px 8px;border-radius:4px;
+  background:var(--card-2);color:var(--ink-3);border:1px solid var(--line)}
+.ust.pending{color:#b26a00;border-color:#f0c98a;background:#fdf3e2}
+.ust.rejected{color:var(--err,#e5484d);border-color:#f0b4b4;background:#fdeeee}

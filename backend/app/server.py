@@ -38,6 +38,7 @@ def server() -> FastAPI:
     _auth.init_db()
     _AUTH_FREE = {
         "/api/auth/login", "/api/auth/register", "/api/auth/logout", "/api/auth/me",
+        "/api/auth/review",                  # 邮件里的审批链接，不能要求登录
         "/api/health", "/api/voices",        # 探活与音色列表：登录前就要能用
     }
     _ADMIN_ONLY = ("/api/config", "/api/workflows")

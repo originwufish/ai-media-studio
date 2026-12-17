@@ -478,13 +478,13 @@
       <div class="phead"><h3>账号列表</h3><span class="sub">USERS · 管理员可调整角色</span></div>
       <div class="pbody" style="padding:0">
         <table class="tbl">
-          <thead><tr><th>账号</th><th>角色</th><th style="width:96px">操作</th></tr></thead>
-          <tbody id="user-tbody"><tr><td colspan="3" style="color:var(--ink-3)">加载中…</td></tr></tbody>
+          <thead><tr><th>账号</th><th>角色</th><th>状态</th><th style="width:150px">操作</th></tr></thead>
+          <tbody id="user-tbody"><tr><td colspan="4" style="color:var(--ink-3)">加载中…</td></tr></tbody>
         </table>
       </div>
       <div class="pbody" style="padding-top:0;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
         <button class="btn" id="user-reload" type="button">刷新列表</button>
-        <span class="hint" style="margin:0">系统至少保留一个管理员；被降级的账号刷新页面后立即失去设置与账号管理入口。</span>
+        <span class="hint" style="margin:0" id="user-hint">系统至少保留一个管理员；被降级的账号刷新页面后立即失去设置与账号管理入口。</span>
       </div>
     </div>
 

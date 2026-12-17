@@ -162,17 +162,25 @@ npm run build                    # 生产：构建到 dist/，由 server.py 直�
 
 ## 账号与权限
 
-两种角色，注册即可用，不需要改配置：
+两种角色，**注册后需管理员审批**才能登录（第一个注册的账号例外，直接成为管理员以便把系统用起来）：
 
 | 角色 | 能看到什么 | 能做什么 |
 |---|---|---|
-| 管理员 `admin` | 图片 / 视频 / 语音 / **设置** | 生成 + 服务地址、workflow、节点映射、账号角色管理 |
-| 普通用户 `user` | 图片 / 视频 / 语音 | 只用生成能力，设置入口在界面上不出现，后端也返回 403 |
+| 管理员 `admin` | 图片 / 视频 / 语音 / **设置** / **账号管理** | 生成 + 服务地址、workflow、节点映射、审批新注册、改角色 |
+| 普通用户 `user` | 图片 / 视频 / 语音 | 只用生成能力；设置与账号管理两个入口在界面上不出现，后端也返回 403 |
 
 - 账号存在 SQLite：`backend/data/ams.db`（已 gitignore，不入库；删掉即清空所有账号，下次注册的又是管理员）
 - 密码用 PBKDF2-HMAC-SHA256（20 万轮 + 随机盐）存哈希；会话是 HttpOnly Cookie，默认 7 天
 - 登录态也支持 `Authorization: Bearer <token>`，前端托管在别的域时可改用 token 方式
-- 想重新指定管理员：管理员在「设置 → 账号管理」里点「设为管理员 / 降为普通」；系统至少保留一个管理员
+- 想重新指定管理员：管理员在「账号管理」页点「设为管理员 / 降为普通」；系统至少保留一个管理员
+
+### 注册审批流程
+
+1. 访客在登录闸门切到「注册」，提交账号密码 → 后端建号但状态为 `pending`，**不建立会话**（注册成功不等于登录成功）
+2. 同时生成一次性审批 token，把审批邮件发到管理员邮箱（默认 `2857299831@qq.com`），正文含「通过」「拒绝」两个按钮，链接指向 `GET /api/auth/review?token=…&action=approve|reject`
+3. 管理员点邮件按钮 → 浏览器打开审批结果页（通过 / 已拒绝 / 链接失效三种状态），该账号状态随之变 `active` 或 `rejected`；token 立刻作废，不能二次使用
+4. 没配 SMTP 时邮件发不出去（`mailSent:false`），两种兜底：管理员在站内「账号管理」页对 `待审核` 行直接点「通过 / 拒绝」；或者看后端日志里打印的审批链接
+5. 待审核账号登录返回 `403 账号还在等管理员审批`；被拒账号登录同样 403，已发出的会话也立即失效
 
 | 环境变量 | 默认 | 说明 |
 |---|---|---|
@@ -180,8 +188,19 @@ npm run build                    # 生产：构建到 dist/，由 server.py 直�
 | `AMS_ALLOW_REGISTER` | `1` | 设 `0` 关闭注册（之后只能登录已有账号） |
 | `AMS_SESSION_TTL` | `604800` | 会话有效期（秒） |
 | `AMS_COOKIE_SAMESITE` | `lax` | 跨域前端托管时改 `none`（需 https） |
+| `AMS_ADMIN_EMAIL` | `2857299831@qq.com` | 审批邮件收件人 |
+| `AMS_SMTP_HOST` / `AMS_SMTP_PORT` | `smtp.qq.com` / `465` | 发件服务器（465 走 SSL） |
+| `AMS_SMTP_USER` / `AMS_SMTP_PASS` | 空 | 发件账号与**授权码**（不是登录密码）。两个都填上才会实际发信，否则 `mailReady=false` |
+| `AMS_BASE_URL` | 空 | 邮件里审批链接的对外前缀，如 `https://ams.example.com`；留空则取当次请求的 host |
 
-接口：`POST /api/auth/register`、`POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/auth/me`、`GET /api/auth/users`（管理员）、`POST /api/auth/users/{id}/role`（管理员）。未登录访问其他 `/api/*` 返回 401。
+QQ 邮箱授权码在「邮箱设置 → 账号 → POP3/IMAP/SMTP 服务」开启后获取，写进 `backend/.env`：
+
+```dotenv
+AMS_SMTP_USER=2857299831@qq.com
+AMS_SMTP_PASS=你的授权码
+```
+
+接口：`POST /api/auth/register`、`POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/auth/me`、`GET /api/auth/users`（管理员，附带 `pending` / `mailReady` / `adminEmail`）、`POST /api/auth/users/{id}/role`（管理员）、`POST /api/auth/users/{id}/approve`（管理员，body `{"approve":true|false}`）、`GET /api/auth/review`（免登录，邮件里的审批链接）。未登录访问其他 `/api/*` 返回 401。
 
 ## 部署
 
