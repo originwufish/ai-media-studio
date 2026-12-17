@@ -471,21 +471,39 @@
     <div class="hero compact">
       <div class="hero-mark"><b>ACCOUNTS</b> 角色决定能看到哪些页面</div>
       <h1>谁在用这台机器。</h1>
-      <p>管理员拥有设置与账号管理；普通用户只能使用图片、视频、语音。</p>
+      <p>管理员拥有设置与账号管理；普通用户只能使用图片、视频、语音。新注册的账号需要在这里或邮件里审批后才能登录。</p>
     </div>
 
-    <div class="panel">
-      <div class="phead"><h3>账号列表</h3><span class="sub">USERS · 管理员可调整角色</span></div>
-      <div class="pbody" style="padding:0">
-        <table class="tbl">
-          <thead><tr><th>账号</th><th>角色</th><th>状态</th><th style="width:150px">操作</th></tr></thead>
-          <tbody id="user-tbody"><tr><td colspan="4" style="color:var(--ink-3)">加载中…</td></tr></tbody>
+    <div class="ustat">
+      <div class="sc"><b id="st-total">—</b><span>账号总数</span></div>
+      <div class="sc"><b id="st-active">—</b><span>正常</span></div>
+      <div class="sc sc-warn"><b id="st-pending">—</b><span>待审核</span></div>
+      <div class="sc"><b id="st-admin">—</b><span>管理员</span></div>
+    </div>
+
+    <div class="panel ucard">
+      <div class="phead">
+        <h3>账号列表</h3>
+        <div class="u-tools">
+          <input class="u-search" id="user-search" type="search" placeholder="搜索账号" autocomplete="off" />
+          <div class="seg" id="user-filter">
+            <button type="button" class="on" data-f="all">全部</button>
+            <button type="button" data-f="pending">待审核</button>
+            <button type="button" data-f="active">正常</button>
+            <button type="button" data-f="rejected">已拒绝</button>
+          </div>
+          <button class="btn btn-sm" id="user-reload" type="button">刷新</button>
+        </div>
+      </div>
+      <div class="utable-wrap">
+        <table class="utable">
+          <thead>
+            <tr><th>账号</th><th>角色</th><th>状态</th><th>加入时间</th><th class="ta-r">操作</th></tr>
+          </thead>
+          <tbody id="user-tbody"><tr><td colspan="5" class="u-empty">加载中…</td></tr></tbody>
         </table>
       </div>
-      <div class="pbody" style="padding-top:0;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-        <button class="btn" id="user-reload" type="button">刷新列表</button>
-        <span class="hint" style="margin:0" id="user-hint">系统至少保留一个管理员；被降级的账号刷新页面后立即失去设置与账号管理入口。</span>
-      </div>
+      <div class="ufoot"><span id="user-hint">系统至少保留一个管理员；被停用的账号立刻无法登录，可随时恢复。</span></div>
     </div>
 
     <div class="foot">

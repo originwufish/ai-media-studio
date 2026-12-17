@@ -2360,77 +2360,127 @@ async function checkAuth(){
 }
 
 /* 账号管理页（仅管理员能取到）：待审批账号在前，可直接通过或拒绝 */
+let USER_FILTER = "all", USER_Q = "", USER_DATA = null;
+
+function fmtDay(ts){
+  if (!ts) return "—";
+  const d = new Date(ts * 1000);
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+}
+
 async function loadUsers(){
   const tbody = $("user-tbody");
   if (!tbody) return;
-  const STATUS = { active: ["正常", ""], pending: ["待审核", "pending"], rejected: ["已拒绝", "rejected"] };
   try {
-    const d = await api("/api/auth/users");
-    const list = (d.users || []).slice().sort((a, b) => (a.status === "pending" ? -1 : 0) - (b.status === "pending" ? -1 : 0));
-    tbody.innerHTML = list.map(u => {
-      const st = STATUS[u.status] || STATUS.active;
-      const self = CURRENT_USER && u.id === CURRENT_USER.id;
-      const acts = [];
-      if (u.status === "pending" || u.status === "rejected")
-        acts.push(`<button class="btn btn-sm btn-pri" data-uid="${u.id}" data-act="approve">通过</button>`);
-      if (u.status === "pending")
-        acts.push(`<button class="btn btn-sm" data-uid="${u.id}" data-act="reject">拒绝</button>`);
-      if (u.status === "active" && !self)
-        acts.push(`<button class="btn btn-sm" data-uid="${u.id}" data-act="reject">停用</button>`);
-      if (u.status === "active")
-        acts.push(`<button class="btn btn-sm" data-uid="${u.id}" data-act="role" data-role="${u.role === "admin" ? "user" : "admin"}">${u.role === "admin" ? "降为普通" : "设为管理员"}</button>`);
-      if (!self)
-        acts.push(`<button class="btn btn-sm btn-danger" data-uid="${u.id}" data-act="delete" data-name="${esc(u.username)}">删除</button>`);
-      return `<tr>
-        <td>${esc(u.username)}${self ? ' <span class="hint" style="margin:0">（我）</span>' : ""}</td>
-        <td>${u.role === "admin" ? "管理员" : "普通用户"}</td>
-        <td><span class="ust ${st[1]}">${st[0]}</span></td>
-        <td>${acts.join(" ")}</td>
-      </tr>`;
-    }).join("") || `<tr><td colspan="4" style="color:var(--ink-3)">还没有账号</td></tr>`;
-
-    const pend = (d.pending || []).length;
-    const hint = $("user-hint");
-    if (hint){
-      if (pend && !d.mailReady)
-        hint.textContent = `有 ${pend} 个待审批账号。SMTP 未配置（AMS_SMTP_USER / AMS_SMTP_PASS），审批邮件没发出去，请在此页直接处理，或配好授权码后重新发起注册。`;
-      else if (pend)
-        hint.textContent = `有 ${pend} 个待审批账号，审批邮件已发到 ${d.adminEmail}，也可以在这里直接处理。`;
-      else
-        hint.textContent = `系统至少保留一个管理员；新注册的账号需审批后才能登录（审批通知发往 ${d.adminEmail}）。`;
-    }
-
-    tbody.querySelectorAll("button[data-uid]").forEach(b => b.addEventListener("click", async () => {
-      const act = b.dataset.act;
-      const name = b.dataset.name || "该账号";
-      if (act === "delete" && !confirm(`删除账号「${name}」？它的登录会话会立刻失效，账号无法恢复。`)) return;
-      if (act === "reject" && b.closest("tr").querySelector(".ust").textContent === "正常"
-          && !confirm(`停用「${name}」？停用后无法登录，可在同一行点「通过」恢复。`)) return;
-      b.disabled = true;
-      try {
-        if (act === "role"){
-          await api(`/api/auth/users/${b.dataset.uid}/role`, {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ role: b.dataset.role }),
-          });
-          toast("角色已更新");
-        } else if (act === "delete"){
-          await api(`/api/auth/users/${b.dataset.uid}`, { method: "DELETE" });
-          toast(`已删除「${name}」`);
-        } else {
-          await api(`/api/auth/users/${b.dataset.uid}/approve`, {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ approve: act === "approve" }),
-          });
-          toast(act === "approve" ? "已通过，对方现在可以登录" : "已拒绝/停用");
-        }
-        loadUsers();
-      } catch(e){ toast(e.message, false); b.disabled = false; }
-    }));
+    USER_DATA = await api("/api/auth/users");
+    renderUsers();
   } catch(e){
-    tbody.innerHTML = `<tr><td colspan="4" style="color:var(--ink-3)">加载失败：${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" class="u-empty">加载失败：${esc(e.message)}</td></tr>`;
   }
 }
+
+function renderUsers(){
+  const tbody = $("user-tbody");
+  const d = USER_DATA || {};
+  const all = (d.users || []).slice().sort((a, b) => {
+    const w = u => u.status === "pending" ? 0 : (u.status === "rejected" ? 2 : 1);
+    return w(a) - w(b) || a.id - b.id;
+  });
+
+  /* 概览数字 */
+  const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+  set("st-total", all.length);
+  set("st-active", all.filter(u => u.status === "active").length);
+  set("st-pending", all.filter(u => u.status === "pending").length);
+  set("st-admin", all.filter(u => u.role === "admin").length);
+
+  /* 过滤 */
+  const q = USER_Q.trim().toLowerCase();
+  const list = all.filter(u =>
+    (USER_FILTER === "all" || u.status === USER_FILTER) &&
+    (!q || u.username.toLowerCase().includes(q)));
+
+  const ST = { active: "正常", pending: "待审核", rejected: "已拒绝" };
+  tbody.innerHTML = list.map(u => {
+    const status = u.status || "active";
+    const self = CURRENT_USER && u.id === CURRENT_USER.id;
+    const admin = u.role === "admin";
+    const acts = [];
+    if (status === "pending" || status === "rejected")
+      acts.push(`<button class="btn btn-sm btn-pri" data-uid="${u.id}" data-act="approve">通过</button>`);
+    if (status === "pending")
+      acts.push(`<button class="btn btn-sm" data-uid="${u.id}" data-act="reject">拒绝</button>`);
+    if (status === "active" && !self)
+      acts.push(`<button class="btn btn-sm" data-uid="${u.id}" data-act="reject">停用</button>`);
+    if (status === "active")
+      acts.push(`<button class="btn btn-sm" data-uid="${u.id}" data-act="role" data-role="${admin ? "user" : "admin"}">${admin ? "降为普通" : "设为管理员"}</button>`);
+    if (!self)
+      acts.push(`<button class="btn btn-sm btn-danger" data-uid="${u.id}" data-act="delete" data-name="${esc(u.username)}">删除</button>`);
+    return `<tr data-status="${status}">
+      <td>
+        <div class="uwho">
+          <span class="uav${admin ? " adm" : (status === "rejected" ? " rej" : "")}">${esc(u.username.slice(0, 2))}</span>
+          <span class="uname"><b>${esc(u.username)}</b>${self ? "<i>当前登录</i>" : (u.id ? `<i>#${u.id}</i>` : "")}</span>
+        </div>
+      </td>
+      <td><span class="upill${admin ? " adm" : ""}">${admin ? "管理员" : "普通用户"}</span></td>
+      <td><span class="ust ${status === "active" ? "" : status}">${ST[status] || status}</span></td>
+      <td style="color:var(--ink-3);font:11.5px/1 var(--mono)">${fmtDay(u.created)}</td>
+      <td><div class="uacts">${acts.join("")}</div></td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="5" class="u-empty">${all.length ? "没有符合筛选条件的账号" : "还没有账号"}</td></tr>`;
+
+  const pend = all.filter(u => u.status === "pending").length;
+  const hint = $("user-hint");
+  if (hint){
+    if (pend && !d.mailReady)
+      hint.textContent = `有 ${pend} 个待审核账号。SMTP 未配置（AMS_SMTP_USER / AMS_SMTP_PASS），审批邮件没发出去，请在此页直接处理。`;
+    else if (pend)
+      hint.textContent = `有 ${pend} 个待审核账号，审批邮件已发到 ${d.adminEmail}，也可以在这里直接处理。`;
+    else
+      hint.textContent = `系统至少保留一个管理员；新注册的账号需审批后才能登录（审批通知发往 ${d.adminEmail || "管理员邮箱"}）。`;
+  }
+
+  tbody.querySelectorAll("button[data-uid]").forEach(b => b.addEventListener("click", async () => {
+    const act = b.dataset.act;
+    const name = b.dataset.name || "该账号";
+    if (act === "delete" && !confirm(`删除账号「${name}」？它的登录会话会立刻失效，账号无法恢复。`)) return;
+    if (act === "reject" && b.closest("tr").dataset.status === "active"
+        && !confirm(`停用「${name}」？停用后无法登录，可在同一行点「通过」恢复。`)) return;
+    b.disabled = true;
+    try {
+      if (act === "role"){
+        await api(`/api/auth/users/${b.dataset.uid}/role`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: b.dataset.role }),
+        });
+        toast("角色已更新");
+      } else if (act === "delete"){
+        await api(`/api/auth/users/${b.dataset.uid}`, { method: "DELETE" });
+        toast(`已删除「${name}」`);
+      } else {
+        await api(`/api/auth/users/${b.dataset.uid}/approve`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ approve: act === "approve" }),
+        });
+        toast(act === "approve" ? "已通过，对方现在可以登录" : "已拒绝/停用");
+      }
+      loadUsers();
+    } catch(e){ toast(e.message, false); b.disabled = false; }
+  }));
+}
+
+/* 搜索与状态筛选：只在本地过滤，不重新请求 */
+(function initUserTools(){
+  const box = $("user-search");
+  if (box) box.addEventListener("input", () => { USER_Q = box.value; if (USER_DATA) renderUsers(); });
+  const seg = $("user-filter");
+  if (seg) seg.querySelectorAll("button[data-f]").forEach(btn => btn.addEventListener("click", () => {
+    seg.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === btn));
+    USER_FILTER = btn.dataset.f;
+    if (USER_DATA) renderUsers();
+  }));
+})();
 
 (function initAuthUI(){
   const form = $("auth-form");
