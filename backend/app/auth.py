@@ -350,8 +350,9 @@ def register(body: Cred, request: Request, resp: Response):
     user, rtoken = create_user(body.username, body.password, role,
                                status="active" if first else "pending")
     if first:
-        _attach_cookie(resp, new_session(user["id"]))
-        return {"user": user, "pending": False, "firstAdmin": True,
+        tok = new_session(user["id"])
+        _attach_cookie(resp, tok)
+        return {"user": user, "token": tok, "pending": False, "firstAdmin": True,
                 "message": "第一个账号已直接成为管理员"}
 
     base = str(request.base_url).rstrip("/")
@@ -395,8 +396,10 @@ def _review_page(ok: bool, msg: str) -> str:
 @router.post("/login")
 def login(body: Cred, resp: Response):
     user = authenticate(body.username, body.password)   # 未审批的账号在这里抛 403
-    _attach_cookie(resp, new_session(user["id"]))
-    return {"user": user}
+    tok = new_session(user["id"])
+    _attach_cookie(resp, tok)
+    # 同源部署靠 Cookie；前端托管在另一个域（GitHub Pages）时 Cookie 常被拦，改用它走 Bearer
+    return {"user": user, "token": tok}
 
 
 @router.post("/logout")

@@ -54,7 +54,7 @@ window.__AMS__ = {
   apiBase: "$api",
   assetBase: "/ai-media-studio/static/",
   mediaBase: "$(if ($api) { "$api/output/" } else { "/ai-media-studio/static/" })",
-  hideSettings: true,
+  hideSettings: false,
   staticDemo: $(if ($api) { "false" } else { "true" })
 };
 "@

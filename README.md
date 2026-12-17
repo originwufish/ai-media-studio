@@ -256,28 +256,43 @@ AMS_SMTP_PASS=你的授权码
 
 ---
 
-### 发布到 GitHub Pages（只托管前端）
+### 发布到 GitHub Pages（前端托管 + 连你自己的后端）
+
+Pages 只托管前端静态文件，**不提供后端**。所以 Pages 版保留完整界面与账号逻辑，后端地址由你在页面上填一次：
+
+1. 打开 `https://<用户名>.github.io/ai-media-studio/`，顶栏右侧会多一个「**连接后端**」按钮（没连后端时才有）
+2. 填上自己后端的地址（如 `https://ams.example.com`），保存即重载，之后登录 / 生成 / 账号管理 / 审批全部走这个后端
+3. 登录管理员账号后，**设置 → 后端服务地址**里也能改，并有一个「复制分享链接」按钮，生成 `…/?api=https://ams.example.com` 形式的链接——发给任何人，打开就是已连好的站点
+
+地址的优先级：`?api=` 参数 → 浏览器本地保存 → `runtime-config.js` 里的 `apiBase`（构建时写死）。
 
 构建产物与本地 `dist` 分开存放（`dist-pages`），打 Pages 包不会覆盖本地正在用的前端；`runtime-config.js` 在运行时注入后端地址，改地址不需要重新构建。
 
 ```powershell
-# 纯静态演示：词库 + 示例历史可浏览，生成按钮提示「请本地部署后端」
+# 纯静态演示：词库 + 示例历史可浏览，生成与账号提示「先连接后端」
 .\deploy-pages.ps1 -Token $env:GITHUB_TOKEN
 
-# 后端已暴露到公网时：生成能力直接可用
-.\deploy-pages.ps1 -Token $env:GITHUB_TOKEN -ApiBase https://your-tunnel-domain
+# 后端已暴露到公网时：直接把地址写进包，任何人打开都可用
+.\deploy-pages.ps1 -Token $env:GITHUB_TOKEN -ApiBase https://your-domain
 ```
 
-脚本做三件事：`VITE_BASE=/ai-media-studio/` + `AMS_PAGES=1` 构建到 `frontend/dist-pages` → 按 `-ApiBase` 重写 `runtime-config.js` → 强推 `gh-pages` 分支。Pages 构建完成后访问 `https://<用户名>.github.io/ai-media-studio/`。
+脚本做三件事：`VITE_BASE=/ai-media-studio/` + `AMS_PAGES=1` 构建到 `frontend/dist-pages` → 按 `-ApiBase` 重写 `runtime-config.js` → 强推 `gh-pages` 分支。
 
-`runtime-config.js` 的四个开关：
+**跨域必须知道的两件事**
+
+- Pages 是 `https`，浏览器**不允许**它请求 `http://` 后端（mixed content）。所以后端要用 https（反代 + 证书、Cloudflare 隧道等），本机 `http://172.16.x.x:8080` 只能被局域网内的 http 页面用。
+- 前端托管在别的域时，第三方 Cookie 多数浏览器默认拦，所以跨域模式改用 **Bearer token**（登录接口会同时返回 `token`，前端存 localStorage 并放进 `Authorization` 头），后端 CORS 保持 `CORS_ORIGINS=*` 即可，无需开 `credentials`。
+
+`runtime-config.js` 的字段：
 
 | 字段 | 作用 |
 |---|---|
-| `apiBase` | 后端根地址；留空即纯静态演示 |
+| `apiBase` | 后端根地址；留空则等你在页面上填 |
 | `assetBase` | 词库与示例媒体目录，Pages 版指向 `/ai-media-studio/static/` |
 | `mediaBase` | 大体积成片所在目录，可单独指回后端 |
-| `hideSettings` / `staticDemo` | 隐藏「设置」页 / 关闭 WS 与探活，避免公网页面刷 404 |
+| `hideSettings` / `staticDemo` | 是否隐藏「设置」页 / 首页是否按静态演示处理（没接后端时不连 WS、不探活） |
+
+Pages 版实测（`?api=` 指向本机后端）：未连接时顶栏显示「连接后端」→ 点「设置」直接弹出地址框 → 保存后进入登录闸门 → 管理员登录后 5 个 tab 齐全 → 账号管理 3 行 → 跨域 `/api/voices` 200 返回 50 条 → 退出后 token 清空、闸门重新出现，控制台 0 报错。
 
 ---
 

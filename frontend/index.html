@@ -64,6 +64,10 @@
         <button type="button" role="option" data-lang="en" aria-selected="false">English<i>EN</i></button>
       </div>
     </div>
+    <button class="btn btn-sm connect-btn" id="connect-btn" type="button" data-connect hidden>
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 12h8M12 8v8"/><circle cx="12" cy="12" r="9"/></svg>
+      连接后端
+    </button>
     <div class="userbox" id="userbox" hidden>
       <span class="who"><b id="user-name">—</b><i id="user-role">用户</i></span>
       <button class="btn btn-sm" id="logout-btn" type="button">退出</button>
@@ -419,15 +423,26 @@
     <div class="panel">
       <div class="phead"><h3>服务地址</h3><span class="sub">COMFYUI STANDARD API · INDEXTTS2 TASK API</span></div>
       <div class="pbody">
+        <div class="row c4" id="api-row" hidden>
+          <div class="field" style="grid-column:span 4">
+            <label for="cfg-api">本站 API 根地址（前端托管在 GitHub Pages 时填你的后端；留空 = 前后端同源）</label>
+            <input type="url" id="cfg-api" placeholder="https://ams.example.com" spellcheck="false"/>
+          </div>
+        </div>
         <div class="row c4">
           <div class="field"><label for="cfg-ch">ComfyUI 主机</label><input type="text" id="cfg-ch"/></div>
           <div class="field"><label for="cfg-cp">ComfyUI 端口</label><input type="number" id="cfg-cp"/></div>
           <div class="field"><label for="cfg-th">TTS 主机</label><input type="text" id="cfg-th"/></div>
           <div class="field"><label for="cfg-tp">TTS 端口</label><input type="number" id="cfg-tp"/></div>
         </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
           <button class="btn btn-pri" id="cfg-save">保存地址</button>
           <button class="btn" id="cfg-test">测试连接</button>
+          <span class="api-acts" id="api-acts" hidden>
+            <button class="btn" id="cfg-api-save" type="button">保存后端地址并重载</button>
+            <button class="btn btn-ghost" id="cfg-api-share" type="button">复制分享链接</button>
+            <button class="btn btn-ghost" id="cfg-api-reset" type="button">断开后端</button>
+          </span>
         </div>
       </div>
     </div>
@@ -538,6 +553,28 @@
       <button class="btn btn-pri auth-submit" id="auth-submit" type="submit">登录</button>
     </form>
     <p class="auth-hint" id="auth-hint">首次使用先点「注册」，第一个账号会自动成为管理员。</p>
+  </div>
+</div>
+
+<!-- ═══ 连接后端：静态托管版（GitHub Pages）没有后端，地址填一次即可 ═══ -->
+<div class="authw" id="connectw" hidden>
+  <div class="authc" role="dialog" aria-modal="true" aria-labelledby="connect-title">
+    <div class="auth-brand">
+      <span class="logo"><svg width="16" height="16" viewBox="0 0 32 32" fill="none"><path d="M5 23l7-11 5 7 3.5-4.5L27 23z" fill="#fff"/><circle cx="11" cy="10" r="2.4" fill="#fff"/></svg></span>
+      <b id="connect-title">连接你的后端</b>
+    </div>
+    <p class="auth-hint" style="margin:0 0 14px">当前页面只是托管在 GitHub Pages 上的前端，图片/视频/语音生成、账号与审批都由你自己的后端提供。填上后端地址，这台机器（或分享链接里的所有人）就能直接用。</p>
+    <label class="auth-field">
+      <span>后端地址</span>
+      <input id="connect-url" type="url" inputmode="url" placeholder="https://ams.example.com" autocomplete="off" spellcheck="false"/>
+    </label>
+    <div class="auth-err" id="connect-err" hidden></div>
+    <button class="btn btn-pri auth-submit" id="connect-save" type="button">保存并连接</button>
+    <div class="connect-foot">
+      <button class="btn btn-ghost btn-sm" id="connect-share" type="button">复制分享链接</button>
+      <button class="btn btn-ghost btn-sm" id="connect-close" type="button">稍后</button>
+    </div>
+    <p class="auth-hint" style="margin:12px 0 0">地址必须是 http(s):// 开头。本站是 https，浏览器不允许它访问 http 后端，后端请用 https（或隧道）。</p>
   </div>
 </div>
 

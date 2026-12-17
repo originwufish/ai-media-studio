@@ -14,14 +14,58 @@ const $ = id => document.getElementById(id);
  *   assetBase    词库/示例媒体目录，Pages 上指向构建产物里的 static/
  *   hideSettings 隐藏「设置」页（公网演示不暴露工作流与地址配置） */
 const AMS = window.__AMS__ || {};
-const API_BASE = String(AMS.apiBase || "").replace(/\/+$/, "");
+const TOKEN_KEY = "ams.token";
+const API_KEY = "ams.apiBase";
+
+/* 后端地址的三层来源，优先级从高到低：
+ *   1. URL 参数 ?api=https://你的后端   （分享链接用，便于“改一次，所有人打开就是已连好”）
+ *   2. 浏览器里保存过一次的地址（设置页 / 连接弹窗）
+ *   3. 构建期注入的 runtime-config.js（deploy-pages.ps1 -ApiBase）
+ * 都没有就留空 = 同源，即传统的整站部署。 */
+function pickApiBase(){
+  const norm = v => String(v || "").trim().replace(/\/+$/, "");
+  try {
+    const q = new URLSearchParams(location.search);
+    if (q.has("api")){
+      const v = norm(q.get("api"));
+      if (v) localStorage.setItem(API_KEY, v); else localStorage.removeItem(API_KEY);
+      return v;
+    }
+    const saved = norm(localStorage.getItem(API_KEY));
+    if (saved) return saved;
+  } catch(e){ /* 隐私模式下 localStorage 不可用，退回构建期配置 */ }
+  return norm(AMS.apiBase);
+}
+const API_BASE = pickApiBase();
 const ASSET_BASE = AMS.assetBase || "/static/";
 /* 大体积媒体（示例成片）可以单独指向后端，避免把几十 MB 视频塞进静态托管 */
 const MEDIA_BASE = AMS.mediaBase || ASSET_BASE;
 const HIDE_SETTINGS = !!AMS.hideSettings;
 /* 纯静态演示（Pages 只放前端、后端没接入）：不连 WS、不探活，生成请求直接给出明确提示，
-   避免公网站点刷一屏 404 与 WebSocket 重连噪音 */
-const STATIC_DEMO = !!AMS.staticDemo;
+   避免公网站点刷一屏 404 与 WebSocket 重连噪音。一旦填了后端地址就不再是演示站。 */
+const STATIC_DEMO = !!AMS.staticDemo && !API_BASE;
+/* 跨域形态（前端在 Pages、后端在另一台机器）用 Bearer token 认证：
+   第三方 Cookie 在多数浏览器默认被拦，Bearer 不依赖 Cookie。 */
+const USE_TOKEN = !!API_BASE;
+/* 跨域时不能带 Cookie：浏览器要求带凭据的跨域请求必须由服务端回具体 Origin，
+   而默认 CORS 是 "*"，两边一冲突整个响应就被丢掉。所以跨域一律 Bearer + omit。 */
+const CRED = USE_TOKEN ? "omit" : "include";
+/* 页面上要露出「连接后端」入口：只有静态托管的构建才需要 */
+const NEED_CONNECT = !!AMS.staticDemo;
+
+function getToken(){
+  try { return USE_TOKEN ? (localStorage.getItem(TOKEN_KEY) || "") : ""; } catch(e){ return ""; }
+}
+function setToken(v){
+  try { if (v) localStorage.setItem(TOKEN_KEY, v); else localStorage.removeItem(TOKEN_KEY); } catch(e){}
+}
+/** 所有发往后端的请求统一走这里补 Bearer；同源部署仍靠 Cookie，不加头 */
+function withAuthHeaders(headers){
+  const h = Object.assign({}, headers || {});
+  const t = getToken();
+  if (t) h.Authorization = "Bearer " + t;
+  return h;
+}
 
 /** 静态素材地址：本地走后端 /static，Pages 走打包出的 static/ */
 function asset(p){ return ASSET_BASE + String(p).replace(/^\/+/, ""); }
@@ -63,7 +107,7 @@ async function api(url, opts = {}){
     throw e;
   }
   const full = API_BASE && url.startsWith("/") ? API_BASE + url : url;
-  const r = await fetch(full, Object.assign({ credentials: "include" }, opts));
+  const r = await fetch(full, Object.assign({ credentials: CRED }, opts, { headers: withAuthHeaders(opts.headers) }));
   if (r.status === 401){           // 会话过期：直接掀起登录闸门
     if (typeof openAuthGate === "function") openAuthGate("login");
     throw new Error("请先登录");
@@ -136,6 +180,11 @@ function activateView(view){
 document.querySelectorAll(".tabs [data-view]").forEach(b => {
   b.addEventListener("click", () => {
     if (isAdminView(b.dataset.view) && HIDE_SETTINGS) return;
+    /* 静态托管版还没接后端：点「设置」先让他去填后端地址，比什么都不发生好懂 */
+    if (isAdminView(b.dataset.view) && STATIC_DEMO && !CURRENT_USER){
+      const c = $("connectw");
+      if (c){ c.hidden = false; const i = $("connect-url"); if (i) i.focus(); return; }
+    }
     if (isAdminView(b.dataset.view) && (!CURRENT_USER || CURRENT_USER.role !== "admin")) return;
     document.querySelectorAll(".tabs [data-view]").forEach(x => x.setAttribute("aria-selected","false"));
     document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
@@ -2205,7 +2254,8 @@ async function loadWfList(){
     }).join("");
     tbody.querySelectorAll(".wf-fetch").forEach(b => b.addEventListener("click", async () => {
       try {
-        const r = await fetch("/api/workflows/" + encodeURIComponent(b.dataset.f));
+        const r = await fetch(authUrl("/api/workflows/" + encodeURIComponent(b.dataset.f)),
+                              { credentials: CRED, headers: withAuthHeaders() });
         if (!r.ok) throw new Error("HTTP " + r.status);
         const a = document.createElement("a");
         a.href = URL.createObjectURL(await r.blob());
@@ -2251,7 +2301,7 @@ function openAuthGate(mode){
   document.querySelectorAll(".auth-tabs [data-amode]").forEach(b => b.classList.toggle("on", b.dataset.amode === authMode));
   $("auth-submit").textContent = authMode === "register" ? "注册并进入" : "登录";
   $("auth-hint").textContent = authMode === "register"
-    ? "第一个注册的账号自动成为管理员，之后注册的都是普通用户。"
+    ? "第一个注册的账号自动成为管理员，之后注册的都是普通用户；新账号要管理员审批后才能登录。"
     : "首次使用先点「注册」，第一个账号会自动成为管理员。";
   $("auth-pass").setAttribute("autocomplete", authMode === "register" ? "new-password" : "current-password");
   $("auth-err").hidden = true;
@@ -2314,7 +2364,7 @@ async function submitAuth(){
   btn.disabled = true; authError("");
   try {
     const r = await fetch(authUrl("/api/auth/" + authMode), {
-      method: "POST", credentials: "include",
+      method: "POST", credentials: CRED,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username: u, password: p }),
     });
@@ -2329,6 +2379,7 @@ async function submitAuth(){
       return;
     }
 
+    setToken(USE_TOKEN ? (d.token || "") : "");
     CURRENT_USER = d.user;
     closeAuthGate();
     applyRole();
@@ -2345,8 +2396,13 @@ async function submitAuth(){
 
 async function checkAuth(){
   if (STATIC_DEMO) return;                       // 纯静态演示没有后端，也不校验
+  if (USE_TOKEN && !getToken()){                 /* 跨域且没有 token：直接开闸，别打无意义的请求 */
+    applyRole();
+    openAuthGate("login");
+    return;
+  }
   try {
-    const r = await fetch(authUrl("/api/auth/me"), { credentials: "include" });
+    const r = await fetch(authUrl("/api/auth/me"), { credentials: CRED, headers: withAuthHeaders() });
     if (r.status === 404) return;                // 旧后端没上账号功能：保持原样
     if (r.ok){
       const d = await r.json();
@@ -2354,6 +2410,7 @@ async function checkAuth(){
       applyRole();
       return;
     }
+    if (r.status === 401) setToken("");
     applyRole();
     openAuthGate("login");
   } catch(e){ /* 后端不可达：不拦页面，健康检查那边会报红 */ }
@@ -2490,14 +2547,112 @@ function renderUsers(){
   });
   const lo = $("logout-btn");
   if (lo) lo.addEventListener("click", async () => {
-    try { await fetch(authUrl("/api/auth/logout"), { method: "POST", credentials: "include" }); } catch(e){}
+    try {
+      await fetch(authUrl("/api/auth/logout"), { method: "POST", credentials: CRED, headers: withAuthHeaders() });
+    } catch(e){}
+    setToken("");
     CURRENT_USER = null;
     location.reload();
   });
   const ur = $("user-reload");
   if (ur) ur.addEventListener("click", () => loadUsers());
+  initConnectUI();
   checkAuth();
 })();
+
+/* ═══ 连接后端：静态站（Pages）没有后端，地址由管理员填一次 ═══
+ * 两种落地：① 设置页里填 → 存本地 localStorage；② 生成 ?api= 分享链接，别人打开即已连好。
+ * 也能直接改仓库 gh-pages 分支的 runtime-config.js，把 apiBase 写死。 */
+function apiUrlOf(raw){
+  const v = String(raw || "").trim().replace(/\/+$/, "");
+  if (!v) return "";
+  if (!/^https?:\/\//i.test(v)) return "";
+  return v;
+}
+function shareLinkWith(url){
+  const u = new URL(location.href);
+  u.search = "";
+  u.hash = "";
+  if (url) u.searchParams.set("api", url);
+  return u.toString();
+}
+function applyApiBase(url){
+  const v = apiUrlOf(url);
+  try { if (v) localStorage.setItem(API_KEY, v); else localStorage.removeItem(API_KEY); } catch(e){}
+  if (v && location.protocol === "https:" && /^http:/i.test(v)){
+    toast("当前页面是 https，浏览器会拦截到 http 后端的请求；后端需要 https 或走隧道", false);
+  }
+  location.reload();
+}
+async function copyText(text){
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("已复制：可以发给别人，打开就是已连好的站点");
+  } catch(e){
+    prompt("复制这个链接：", text);
+  }
+}
+function initConnectUI(){
+  const gate = $("connectw");
+  /* 只有静态托管的构建、且还没连后端时才露出「连接后端」 */
+  const cbtn = $("connect-btn");
+  if (cbtn) cbtn.hidden = !(NEED_CONNECT && !API_BASE);
+  const open = () => {
+    if (!gate) return;
+    gate.hidden = false;
+    const inp = $("connect-url");
+    if (inp) inp.value = API_BASE || "";
+    const e = $("connect-err"); if (e) e.hidden = true;
+  };
+  const close = () => { if (gate) gate.hidden = true; };
+
+  document.querySelectorAll("[data-connect]").forEach(b => b.addEventListener("click", (ev) => {
+    ev.preventDefault(); open();
+  }));
+  const cc = $("connect-close"); if (cc) cc.addEventListener("click", close);
+  const cs = $("connect-save");
+  if (cs) cs.addEventListener("click", () => {
+    const raw = $("connect-url").value;
+    const v = apiUrlOf(raw);
+    const err = $("connect-err");
+    if (raw.trim() && !v){
+      if (err){ err.hidden = false; err.textContent = "地址要以 http:// 或 https:// 开头，例如 https://ams.example.com"; }
+      return;
+    }
+    applyApiBase(v);
+  });
+  const csh = $("connect-share");
+  if (csh) csh.addEventListener("click", () => {
+    const v = apiUrlOf($("connect-url").value) || API_BASE;
+    if (!v){ toast("先填后端地址再生成链接", false); return; }
+    copyText(shareLinkWith(v));
+  });
+
+  /* 设置页里的同一件事：只在「静态托管」或「已连后端」时露出这一行，同源整站部署不打扰 */
+  const cfgApi = $("cfg-api");
+  const showApi = NEED_CONNECT || !!API_BASE;
+  const apiRow = $("api-row"), apiActs = $("api-acts");
+  if (apiRow) apiRow.hidden = !showApi;
+  if (apiActs) apiActs.hidden = !showApi;
+  if (cfgApi) cfgApi.value = API_BASE || "";
+  const save = $("cfg-api-save");
+  if (save) save.addEventListener("click", () => {
+    const raw = cfgApi.value;
+    if (raw.trim() && !apiUrlOf(raw)){ toast("地址要以 http:// 或 https:// 开头", false); return; }
+    applyApiBase(raw);
+  });
+  const share = $("cfg-api-share");
+  if (share) share.addEventListener("click", () => {
+    const v = apiUrlOf(cfgApi.value) || API_BASE;
+    if (!v){ toast("先填后端地址", false); return; }
+    copyText(shareLinkWith(v));
+  });
+  const reset = $("cfg-api-reset");
+  if (reset) reset.addEventListener("click", () => {
+    if (!confirm("断开这个后端地址？断开后站点回到同源 / 纯演示状态。")) return;
+    applyApiBase("");
+  });
+}
 
 /* 刷新后重建历史（此时 HIST_KEY 等常量已初始化）
    先铺演示示例再恢复真实历史：真实结果走 prepend，会自然排在示例上方 */
