@@ -1728,7 +1728,8 @@ $("t2v-go").addEventListener("click", async () => {
 const voiceLib = { all: [] };
 let ttsMode = { cur: "preset" };
 let curVoice = { key: "", name: "" };
-const aexList = [
+/* 内置兜底列表（audio-examples.json 取不到时用，例如后端未启动又没打包静态素材） */
+let aexList = [
   { name: "预置音色 · 小宝", voice: "bxf", text: "大家好，我是小宝，欢迎使用本机 AI 工坊。" },
   { name: "预置音色 · 小曹", voice: "cyj", text: "这条语音用预置音色直接生成，点载入可以复现。" },
   { name: "语音克隆 · 参考音色01", voice: "示例音色01", ref: "示例音色01.wav", refUrl: "/voices/refs/示例音色01.wav", refDur: "4.7s", text: "这条语音用上传的参考音频克隆音色生成。" },
@@ -1932,6 +1933,30 @@ $("tts-go").addEventListener("click", async () => {
 });
 
 /* ── 音频示例 ── */
+/* 示例音频走静态索引 audio-examples/audio-examples.json，与后端无关：
+   后端把 /static 映射到 frontend 根，Pages 版则把该目录打进 dist/static，
+   两边路径都能命中，所以预置音色与克隆示例都有可试听音频 */
+async function loadAudioExamples(){
+  try {
+    const r = await fetch(asset("audio-examples/audio-examples.json"), { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const list = await r.json();
+    if (Array.isArray(list) && list.length){
+      aexList = list.map(x => {
+        const url = asset("audio-examples/" + x.file);
+        const isClone = x.mode === "clone";
+        return {
+          name: `${isClone ? "语音克隆" : "预置音色"} · ${x.voice}`,
+          voice: x.voiceKey || x.voice,
+          text: x.text,
+          clip: url,
+          ...(isClone ? { ref: x.file, refUrl: url } : {}),
+        };
+      });
+    }
+  } catch(e){ /* 索引缺失时保留内置列表 */ }
+  renderAudioExamples();
+}
 function renderAudioExamples(){
   const grid = $("aex-grid");
   if (!grid) return;
@@ -1943,11 +1968,11 @@ function renderAudioExamples(){
       <div class="bd">
         <div class="tt">${esc(x.name)}</div>
         <div class="tx">${esc(x.text)}</div>
-        ${x.refUrl ? `<div class="aex-ref">
-          <button class="aex-play" data-play="${i}" title="试听参考音频" aria-label="试听参考音频">
+        ${(x.refUrl || x.clip) ? `<div class="aex-ref">
+          <button class="aex-play" data-play="${i}" title="试听示例音频" aria-label="试听示例音频">
             <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
           </button>
-          <span class="file" title="${esc(x.ref)}">${esc(x.ref)}</span>
+          <span class="file" title="${esc(x.ref || "示例音频")}">${esc(x.ref || "示例音频")}</span>
           <span class="dur">${esc(x.refDur || "")}</span>
         </div>` : ""}
       </div>
@@ -1957,8 +1982,9 @@ function renderAudioExamples(){
   grid.querySelectorAll(".aex-play").forEach(b => b.addEventListener("click", (e) => {
     e.stopPropagation();
     const x = aexList[+b.dataset.play];
-    if (!x || !x.refUrl) return;
-    togglePreview(encodeURI(x.refUrl), b, "on");
+    const src = x && (x.clip || x.refUrl);
+    if (!src) return;
+    togglePreview(encodeURI(src), b, "on");
   }));
   grid.querySelectorAll(".aex-card").forEach(card => card.addEventListener("click", (e) => {
     if (e.target.closest(".aex-play") || e.target.closest(".use2")) return;
@@ -1996,7 +2022,7 @@ function openAudioExDialog(i){
   if (!x) return;
   closeExDialog();
   const v = x.voice ? voiceLib.all.find(o => o.key === x.voice) : null;
-  const src = x.refUrl ? encodeURI(x.refUrl) : (v && v.url ? v.url : "");
+  const src = x.clip ? encodeURI(x.clip) : (x.refUrl ? encodeURI(x.refUrl) : (v && v.url ? v.url : ""));
   const kind = x.ref ? "语音克隆" : "预置音色";
   const d = document.createElement("div");
   d.className = "ex-dialog";
@@ -2050,7 +2076,8 @@ async function loadExampleRef(x){
     toast("参考音频加载失败：" + e.message, false);
   }
 }
-renderAudioExamples();
+/* 先拉静态索引再渲染；索引不存在时退回上面那份内置列表 */
+loadAudioExamples();
 
 /* ── 设置 ── */
 let settingsCache = null;
@@ -2141,6 +2168,11 @@ $("nodes-save").addEventListener("click", async () => {
   if (n) loadSettings();
   toast(`节点映射已保存（${n} 个 workflow）`);
 });
+/* 预置 workflow 的来源署名：只有 Minimax_all_enhance.json 是外部原创，
+   其余几个 JSON 与 TTS 相关文件都是在开源项目基础上改的（统一在表格下方说明） */
+const WF_CREDITS = {
+  "Minimax_all_enhance.json": "B站UP主 yz_金鱼 原创",
+};
 async function loadWfList(){
   const tbody = $("wf-tbody");
   if (!tbody) return;
@@ -2151,8 +2183,9 @@ async function loadWfList(){
     tbody.innerHTML = list.map(w => {
       const name = typeof w === "string" ? w : w.name;
       const size = (typeof w === "object" && w.size) ? Math.round(w.size / 1024) + " KB" : "";
+      const credit = WF_CREDITS[name];
       return `<tr>
-        <td style="font-family:var(--mono);font-size:12px">${esc(name)}</td>
+        <td style="font-family:var(--mono);font-size:12px">${esc(name)}${credit ? ` <span class="wf-credit">${esc(credit)}</span>` : ""}</td>
         <td style="color:var(--ink-3);font-size:12px">${esc(size)}</td>
         <td><button class="btn btn-sm btn-ghost wf-fetch" data-f="${esc(name)}">下载</button></td>
       </tr>`;

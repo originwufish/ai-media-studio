@@ -494,14 +494,16 @@ python main.py --listen 0.0.0.0 --port 8188
 
 `backend/workflows/` 预置 6 个 ComfyUI API 格式 workflow：
 
-| 文件 | 用途 |
-|---|---|
-| `image_z_image_turbo_api.json` | 文生图（快） |
-| `qwen_image_2.1_t2i_api.json` | 文生图（强约束，支持 LLM 扩写） |
-| `qwen_image_2.1_i2i_api.json` | 图片编辑（多参考图） |
-| `Minimax_all_enhance.json` | 视频四模式（文生 / 单图 / 首尾帧 / 全能参考） |
-| `Minimax_all.json` | 视频（基础版） |
-| `audio_ace_step_1_5_checkpoint.json` | 文生音乐 |
+| 文件 | 用途 | 来源 |
+|---|---|---|
+| `image_z_image_turbo_api.json` | 文生图（快） | 开源项目基础上修改 |
+| `qwen_image_2.1_t2i_api.json` | 文生图（强约束，支持 LLM 扩写） | 开源项目基础上修改 |
+| `qwen_image_2.1_i2i_api.json` | 图片编辑（多参考图） | 开源项目基础上修改 |
+| `Minimax_all_enhance.json` | 视频四模式（文生 / 单图 / 首尾帧 / 全能参考） | **B站UP主 yz_金鱼 原创** |
+| `Minimax_all.json` | 视频（基础版） | 开源项目基础上修改 |
+| `audio_ace_step_1_5_checkpoint.json` | 文生音乐 | 开源项目基础上修改 |
+
+> 署名说明：`Minimax_all_enhance.json` 为 B站UP主 yz_金鱼 原创；其余 TTS 相关文件与另外几个 JSON workflow 均在本项目所基于的开源项目上修改而来。设置页「Workflow 文件」列表里同样标注了这条署名。
 
 Workflow 导出方式：ComfyUI 画布右上角菜单 → **Export (API)** → 保存 JSON。
 

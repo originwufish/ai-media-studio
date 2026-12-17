@@ -34,6 +34,7 @@ const DICT = {
   "关闭": ["Close", "關閉"],
   "删除": ["Delete", "刪除"],
   "下载": ["Download", "下載"],
+  "B站UP主 yz_金鱼 原创": ["Original by Bilibili creator yz_金鱼", "B站UP主 yz_金魚 原創"],
   "载入": ["Load", "載入"],
   "填入输入框": ["Fill prompt", "填入輸入框"],
   "复制原文": ["Copy prompt", "複製原文"],
