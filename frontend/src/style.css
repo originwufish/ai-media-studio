@@ -899,3 +899,37 @@ label.ref-pick{display:inline-flex}
 .foot{padding:30px 0 44px;display:flex;gap:24px;flex-wrap:wrap;font-size:12px;color:var(--ink-3)}
 .foot a{color:var(--ink-3)}
 .foot a:hover{color:var(--ink-2)}
+
+/* ═══ 账号：顶栏用户区 ═══ */
+.userbox{display:flex;align-items:center;gap:8px;padding-left:10px;margin-right:4px;
+  border-left:1px solid var(--line);height:22px}
+.userbox .who{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-2);
+  max-width:180px;overflow:hidden}
+.userbox .who b{font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.userbox .who i{font-style:normal;font-size:10.5px;letter-spacing:.04em;padding:2px 6px;border-radius:4px;
+  background:var(--card-2);color:var(--ink-3);border:1px solid var(--line)}
+.userbox .who i.admin{color:#fff;background:var(--acc,#e8573a);border-color:transparent}
+.btn-sm{height:26px;padding:0 12px;font-size:12px;border-radius:6px}
+
+/* ═══ 账号：登录闸门 ═══ */
+.authw{position:fixed;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;
+  background:color-mix(in srgb,var(--bg) 72%,#000);backdrop-filter:blur(10px);padding:20px}
+.authw[hidden]{display:none}
+.authc{width:100%;max-width:372px;background:var(--card);border:1px solid var(--line-2);
+  border-radius:14px;padding:26px 26px 22px;box-shadow:0 24px 60px rgba(0,0,0,.28)}
+.auth-brand{display:flex;align-items:center;gap:9px;font-size:15px;margin-bottom:18px}
+.auth-brand .logo{width:24px;height:24px;border-radius:7px;background:var(--acc,#e8573a);
+  display:flex;align-items:center;justify-content:center}
+.auth-tabs{display:flex;gap:6px;margin-bottom:16px;padding:3px;background:var(--card-2);border-radius:8px}
+.auth-tabs button{flex:1;height:30px;border:0;background:transparent;color:var(--ink-3);
+  font-size:12.5px;font-weight:600;border-radius:6px;cursor:pointer}
+.auth-tabs button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.auth-field{display:block;margin-bottom:12px}
+.auth-field span{display:block;font-size:11.5px;color:var(--ink-3);margin-bottom:6px;
+  letter-spacing:.02em}
+.auth-field input{width:100%;height:38px;padding:0 12px;border-radius:8px;font-size:13px;
+  background:var(--card-2);border:1px solid var(--line);color:var(--ink);outline:none}
+.auth-field input:focus{border-color:var(--acc,#e8573a)}
+.auth-err{font-size:12px;color:var(--err,#e5484d);margin:2px 0 10px;line-height:1.5}
+.auth-submit{width:100%;height:38px;margin-top:4px}
+.auth-hint{margin:14px 0 0;font-size:11.5px;line-height:1.6;color:var(--ink-3)}

@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import main as _main
+from . import auth as _auth
 
 _dist = os.path.abspath(os.path.join(os.path.dirname(_main.__file__), "..", "..", "frontend", "dist"))
 _frontend = os.path.abspath(os.path.join(os.path.dirname(_main.__file__), "..", "..", "frontend"))
@@ -32,6 +33,31 @@ def server() -> FastAPI:
         allow_headers=["*"],
         expose_headers=["*"],
     )
+
+    # ── 账号：设定页与配置类接口只给管理员，普通用户只能用图片/视频/语音 ──
+    _auth.init_db()
+    _AUTH_FREE = {
+        "/api/auth/login", "/api/auth/register", "/api/auth/logout", "/api/auth/me",
+        "/api/health", "/api/voices",        # 探活与音色列表：登录前就要能用
+    }
+    _ADMIN_ONLY = ("/api/config", "/api/workflows")
+
+    @app.middleware("http")
+    async def _auth_guard(request, call_next):
+        path = request.url.path
+        # 静态资源与 CORS 预检一律放行
+        if request.method == "OPTIONS" or not path.startswith("/api/"):
+            return await call_next(request)
+        if path in _AUTH_FREE:
+            return await call_next(request)
+        user = _auth.current_user(request)
+        if not user:
+            return JSONResponse({"detail": "未登录或会话已过期"}, status_code=401,
+                                headers={"Access-Control-Allow-Origin": "*"})
+        if path.startswith(_ADMIN_ONLY) and user["role"] != "admin":
+            return JSONResponse({"detail": "仅管理员可访问设置"}, status_code=403,
+                                headers={"Access-Control-Allow-Origin": "*"})
+        return await call_next(request)
 
     # ── 公开演示模式：前端 pages 版隐藏设置页，后端也要把配置类接口关掉，不然直接 curl 就能拿到内网地址 ──
     _public = os.environ.get("AMS_PUBLIC_MODE", "0").strip().lower() not in ("0", "", "false", "no")
@@ -63,6 +89,9 @@ def server() -> FastAPI:
                 return FileResponse(index_html, headers=_no_cache)
             continue
         app.router.routes.append(route)
+
+    # 账号接口（放在 SPA 兜底路由之前注册）
+    app.include_router(_auth.router)
 
     # hashed build assets
     if os.path.isdir(os.path.join(_dist, "assets")):

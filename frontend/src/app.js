@@ -63,7 +63,11 @@ async function api(url, opts = {}){
     throw e;
   }
   const full = API_BASE && url.startsWith("/") ? API_BASE + url : url;
-  const r = await fetch(full, opts);
+  const r = await fetch(full, Object.assign({ credentials: "include" }, opts));
+  if (r.status === 401){           // 会话过期：直接掀起登录闸门
+    if (typeof openAuthGate === "function") openAuthGate("login");
+    throw new Error("请先登录");
+  }
   if (!r.ok){
     let detail = `HTTP ${r.status}`;
     try { detail = (await r.json()).detail || detail; } catch {}
@@ -115,6 +119,8 @@ if (HIDE_SETTINGS){
 }
 function activateView(view){
   if (view === "settings" && HIDE_SETTINGS) return;
+  // 设置页只给管理员（登录前 CURRENT_USER 为 undefined，同样拦住）
+  if (view === "settings" && (!CURRENT_USER || CURRENT_USER.role !== "admin")) return;
   const btn = document.querySelector(`.tabs [data-view="${view}"]`);
   if (!btn || !$("view-" + view)) return;
   document.querySelectorAll(".tabs [data-view]").forEach(x => x.setAttribute("aria-selected","false"));
@@ -125,6 +131,7 @@ function activateView(view){
 document.querySelectorAll(".tabs [data-view]").forEach(b => {
   b.addEventListener("click", () => {
     if (b.dataset.view === "settings" && HIDE_SETTINGS) return;
+    if (b.dataset.view === "settings" && (!CURRENT_USER || CURRENT_USER.role !== "admin")) return;
     document.querySelectorAll(".tabs [data-view]").forEach(x => x.setAttribute("aria-selected","false"));
     document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
     b.setAttribute("aria-selected","true");
@@ -132,7 +139,7 @@ document.querySelectorAll(".tabs [data-view]").forEach(b => {
     history.replaceState(null, "", "#" + b.dataset.view);
     window.scrollTo({top:0,behavior:"smooth"});
     if (typeof taskbarSync === "function") taskbarSync();
-    if (b.dataset.view === "settings"){ loadSettings(); loadWfList(); }
+    if (b.dataset.view === "settings"){ loadSettings(); loadWfList(); loadUsers(); }
   });
 });
 /* 支持直接用 #tts / #video / #image / #settings 打开指定页 */
@@ -2221,6 +2228,155 @@ loadVoices();
 
 /* ── i18n：放在最后初始化，确保首屏 DOM 已就绪；之后新增节点由 observer 接管 ── */
 initI18n();
+
+/* ═══ 账号：登录闸门 / 角色（管理员才有设置页） ═══ */
+/* var 而非 let：登录闸门之外的早期调用（如带 #settings 打开页面）会先读到 undefined，不会触发 TDZ */
+var CURRENT_USER = null;
+let authMode = "login";
+
+function authUrl(p){ return (API_BASE || "") + p; }
+
+function openAuthGate(mode){
+  if (STATIC_DEMO) return;
+  authMode = mode || authMode || "login";
+  const w = $("authw");
+  if (!w) return;
+  w.hidden = false;
+  document.querySelectorAll(".auth-tabs [data-amode]").forEach(b => b.classList.toggle("on", b.dataset.amode === authMode));
+  $("auth-submit").textContent = authMode === "register" ? "注册并进入" : "登录";
+  $("auth-hint").textContent = authMode === "register"
+    ? "第一个注册的账号自动成为管理员，之后注册的都是普通用户。"
+    : "首次使用先点「注册」，第一个账号会自动成为管理员。";
+  $("auth-pass").setAttribute("autocomplete", authMode === "register" ? "new-password" : "current-password");
+  $("auth-err").hidden = true;
+  setTimeout(() => { const u = $("auth-user"); if (u && !u.value) u.focus(); }, 30);
+}
+function closeAuthGate(){
+  const w = $("authw");
+  if (w) w.hidden = true;
+}
+function authError(msg){
+  const e = $("auth-err");
+  e.textContent = msg || "";
+  e.hidden = !msg;
+}
+
+/* 设置页开关：只切显隐，不删节点（设置页内部控件绑定在别处，删了会抛空指针） */
+function setSettingsVisible(show){
+  document.querySelectorAll('.tabs [data-view="settings"]').forEach(x => { x.style.display = show ? "" : "none"; });
+  const sv = $("view-settings");
+  if (sv) sv.style.display = show ? "" : "none";
+}
+
+/* 按角色调整界面：普通用户看不到「设置」入口，只能用图片/视频/语音 */
+function applyRole(){
+  // 未登录同样视为无权限：设置入口只在明确的管理员会话下出现
+  const isAdmin = !!CURRENT_USER && CURRENT_USER.role === "admin";
+  if (CURRENT_USER){
+    $("userbox").hidden = false;
+    $("user-name").textContent = CURRENT_USER.username;
+    const r = $("user-role");
+    r.textContent = isAdmin ? "管理员" : "用户";
+    r.classList.toggle("admin", isAdmin);
+  } else {
+    $("userbox").hidden = true;
+  }
+  if (!HIDE_SETTINGS){
+    setSettingsVisible(isAdmin);
+    if (!isAdmin && location.hash === "#settings"){
+      document.querySelector('.tabs [data-view="image"]')?.click();
+    }
+  }
+}
+
+async function submitAuth(){
+  const u = $("auth-user").value.trim();
+  const p = $("auth-pass").value;
+  if (u.length < 3){ authError("账号至少 3 位"); return; }
+  if (p.length < 6){ authError("密码至少 6 位"); return; }
+  const btn = $("auth-submit");
+  btn.disabled = true; authError("");
+  try {
+    const r = await fetch(authUrl("/api/auth/" + authMode), {
+      method: "POST", credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: u, password: p }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || ("HTTP " + r.status));
+    CURRENT_USER = d.user;
+    closeAuthGate();
+    applyRole();
+    $("auth-pass").value = "";
+    toast(authMode === "register" ? `注册成功，欢迎 ${CURRENT_USER.username}` : `欢迎回来，${CURRENT_USER.username}`);
+    if (authMode === "register" && d.firstAdmin) toast("你是第一个账号，已获得管理员权限");
+    loadVoices(); checkHealth();
+  } catch(e){
+    authError(e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function checkAuth(){
+  if (STATIC_DEMO) return;                       // 纯静态演示没有后端，也不校验
+  try {
+    const r = await fetch(authUrl("/api/auth/me"), { credentials: "include" });
+    if (r.status === 404) return;                // 旧后端没上账号功能：保持原样
+    if (r.ok){
+      const d = await r.json();
+      CURRENT_USER = d.user || null;
+      applyRole();
+      return;
+    }
+    applyRole();
+    openAuthGate("login");
+  } catch(e){ /* 后端不可达：不拦页面，健康检查那边会报红 */ }
+}
+
+/* 设置页里的账号管理（仅管理员能取到） */
+async function loadUsers(){
+  const tbody = $("user-tbody");
+  if (!tbody) return;
+  try {
+    const d = await api("/api/auth/users");
+    const list = d.users || [];
+    tbody.innerHTML = list.map(u => `
+      <tr>
+        <td>${esc(u.username)}${CURRENT_USER && u.id === CURRENT_USER.id ? ' <span class="hint" style="margin:0">（我）</span>' : ""}</td>
+        <td>${u.role === "admin" ? "管理员" : "普通用户"}</td>
+        <td><button class="btn btn-sm" data-uid="${u.id}" data-role="${u.role === "admin" ? "user" : "admin"}">
+          ${u.role === "admin" ? "降为普通" : "设为管理员"}</button></td>
+      </tr>`).join("") || `<tr><td colspan="3" style="color:var(--ink-3)">还没有账号</td></tr>`;
+    tbody.querySelectorAll("button[data-uid]").forEach(b => b.addEventListener("click", async () => {
+      try {
+        await api(`/api/auth/users/${b.dataset.uid}/role`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: b.dataset.role }),
+        });
+        toast("角色已更新");
+        loadUsers();
+      } catch(e){ toast(e.message, false); }
+    }));
+  } catch(e){
+    tbody.innerHTML = `<tr><td colspan="3" style="color:var(--ink-3)">加载失败：${esc(e.message)}</td></tr>`;
+  }
+}
+
+(function initAuthUI(){
+  const form = $("auth-form");
+  if (form) form.addEventListener("submit", (e) => { e.preventDefault(); submitAuth(); });
+  document.querySelectorAll(".auth-tabs [data-amode]").forEach(b => {
+    b.addEventListener("click", () => openAuthGate(b.dataset.amode));
+  });
+  const lo = $("logout-btn");
+  if (lo) lo.addEventListener("click", async () => {
+    try { await fetch(authUrl("/api/auth/logout"), { method: "POST", credentials: "include" }); } catch(e){}
+    CURRENT_USER = null;
+    location.reload();
+  });
+  checkAuth();
+})();
 
 /* 刷新后重建历史（此时 HIST_KEY 等常量已初始化）
    先铺演示示例再恢复真实历史：真实结果走 prepend，会自然排在示例上方 */

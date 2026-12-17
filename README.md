@@ -153,11 +153,35 @@ npm run build                    # 生产：构建到 dist/，由 server.py 直�
 
 ### 首次使用
 
-1. **设置** 页填入 ComfyUI / TTS 地址，点「保存地址」（写 `backend/config.json`，立即生效）
-2. 点「测试连接」看右上角两个指示灯是否变绿
-3. 确认 `backend/workflows/` 里的 workflow 与你的 ComfyUI 环境一致，不一致就「上传替换」
-4. node_id 对不上时，在节点映射表里改（格式 `节点id.输入名`）
-5. 图片 / 视频 / 语音三个 Tab 开始生成
+1. **注册**：首次打开会被登录闸门挡住，点「注册」建账号 —— **第一个账号自动是管理员**，之后再注册的都是普通用户
+2. **设置** 页填入 ComfyUI / TTS 地址，点「保存地址」（写 `backend/config.json`，立即生效）
+3. 点「测试连接」看右上角两个指示灯是否变绿
+4. 确认 `backend/workflows/` 里的 workflow 与你的 ComfyUI 环境一致，不一致就「上传替换」
+5. node_id 对不上时，在节点映射表里改（格式 `节点id.输入名`）
+6. 图片 / 视频 / 语音三个 Tab 开始生成
+
+## 账号与权限
+
+两种角色，注册即可用，不需要改配置：
+
+| 角色 | 能看到什么 | 能做什么 |
+|---|---|---|
+| 管理员 `admin` | 图片 / 视频 / 语音 / **设置** | 生成 + 服务地址、workflow、节点映射、账号角色管理 |
+| 普通用户 `user` | 图片 / 视频 / 语音 | 只用生成能力，设置入口在界面上不出现，后端也返回 403 |
+
+- 账号存在 SQLite：`backend/data/ams.db`（已 gitignore，不入库；删掉即清空所有账号，下次注册的又是管理员）
+- 密码用 PBKDF2-HMAC-SHA256（20 万轮 + 随机盐）存哈希；会话是 HttpOnly Cookie，默认 7 天
+- 登录态也支持 `Authorization: Bearer <token>`，前端托管在别的域时可改用 token 方式
+- 想重新指定管理员：管理员在「设置 → 账号管理」里点「设为管理员 / 降为普通」；系统至少保留一个管理员
+
+| 环境变量 | 默认 | 说明 |
+|---|---|---|
+| `AMS_DB_PATH` | `backend/data/ams.db` | 账号库路径 |
+| `AMS_ALLOW_REGISTER` | `1` | 设 `0` 关闭注册（之后只能登录已有账号） |
+| `AMS_SESSION_TTL` | `604800` | 会话有效期（秒） |
+| `AMS_COOKIE_SAMESITE` | `lax` | 跨域前端托管时改 `none`（需 https） |
+
+接口：`POST /api/auth/register`、`POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/auth/me`、`GET /api/auth/users`（管理员）、`POST /api/auth/users/{id}/role`（管理员）。未登录访问其他 `/api/*` 返回 401。
 
 ## 部署
 

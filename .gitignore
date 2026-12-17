@@ -45,3 +45,6 @@ backend/voices/_removed/
 
 # Pages 构建产物（与本地 dist 分开，由 deploy-pages.ps1 生成，只推 gh-pages）
 frontend/dist-pages/
+
+# 账号库（本地数据，含密码哈希，不入库）
+backend/data/
