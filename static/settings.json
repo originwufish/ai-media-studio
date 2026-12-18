@@ -1,0 +1,88 @@
+{
+ "source": "backend/app/main.py DEFAULT_CONFIG",
+ "workflows": {
+  "text2img_zimage": {
+   "file": "image_z_image_turbo_api.json",
+   "label": "Z-Image-Turbo 文生图（快速）",
+   "nodes": {
+    "prompt": "57:27.text",
+    "width": "57:13.width",
+    "height": "57:13.height",
+    "seed": "57:3.seed"
+   }
+  },
+  "text2img_qwen": {
+   "file": "qwen_image_2.1_t2i_api.json",
+   "label": "Qwen Image 2.1 文生图（简单/专家）",
+   "nodes": {
+    "prompt": "471.prompt",
+    "negative": "452.negative_prompt",
+    "width": "456.width",
+    "height": "456.height",
+    "batch": "456.batch_size",
+    "seed": "458.seed",
+    "refine": "474.switch"
+   }
+  },
+  "img2img_qwen": {
+   "file": "qwen_image_2.1_i2i_api.json",
+   "label": "Qwen Image 2.1 编辑图片（简单/专家）",
+   "nodes": {
+    "prompt": "500.prompt",
+    "image": "470.image",
+    "width": "456.width",
+    "height": "456.height",
+    "seed": "458.seed",
+    "refine": "484.switch"
+   }
+  },
+  "video_minimax": {
+   "file": "Minimax_all_enhance.json",
+   "label": "MiniMax H3 视频（文生/单图/首尾帧/全能参考）",
+   "nodes": {
+    "prompt": "83.text",
+    "duration": "84.value",
+    "image_0": "97.image",
+    "image_1": "101.image",
+    "image_2": "132.image",
+    "aspect_ratio": "105.aspect_ratio",
+    "megapixels": "105.megapixels"
+   }
+  },
+  "music_ace": {
+   "file": "audio_ace_step_1_5_checkpoint.json",
+   "label": "ACE-Step 1.5 音乐",
+   "nodes": {
+    "prompt": "94.tags",
+    "seed": "3.seed",
+    "duration": "98.seconds"
+   }
+  }
+ },
+ "files": [
+  {
+   "name": "Minimax_all.json",
+   "size": 12386
+  },
+  {
+   "name": "Minimax_all_enhance.json",
+   "size": 15014
+  },
+  {
+   "name": "audio_ace_step_1_5_checkpoint.json",
+   "size": 3867
+  },
+  {
+   "name": "image_z_image_turbo_api.json",
+   "size": 2453
+  },
+  {
+   "name": "qwen_image_2.1_i2i_api.json",
+   "size": 14843
+  },
+  {
+   "name": "qwen_image_2.1_t2i_api.json",
+   "size": 14298
+  }
+ ]
+}

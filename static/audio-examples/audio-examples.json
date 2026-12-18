@@ -1,0 +1,42 @@
+[
+  {
+    "id": 1,
+    "file": "ex_preset_bxf.wav",
+    "title": "夏日饮品口播",
+    "mode": "preset",
+    "voice": "小宝",
+    "voiceKey": "bxf",
+    "text": "夏天最想喝的，就是一罐冰镇的西柚气泡水，气泡一路升到杯口。",
+    "note": "预置音色 · 小宝"
+  },
+  {
+    "id": 2,
+    "file": "ex_preset_cyj.wav",
+    "title": "口播配音",
+    "mode": "preset",
+    "voice": "小曹",
+    "voiceKey": "cyj",
+    "text": "这条片子的口播已经配好了，画面直接跟着念白剪就行。",
+    "note": "预置音色 · 小曹"
+  },
+  {
+    "id": 3,
+    "file": "ex_clone_ref01_a.wav",
+    "title": "纪录片旁白",
+    "mode": "clone",
+    "voice": "示例音色01",
+    "voiceKey": "",
+    "text": "欢迎收看他乡故事，这一期我们聊一聊一座南方小城的夏天。",
+    "note": "语音克隆 · 示例音色01.wav"
+  },
+  {
+    "id": 4,
+    "file": "ex_clone_ref01_b.wav",
+    "title": "课程开场",
+    "mode": "clone",
+    "voice": "示例音色01",
+    "voiceKey": "",
+    "text": "各位同学好，这一节课我们讲三个部分：概念、方法，还有实操。",
+    "note": "语音克隆 · 示例音色01.wav"
+  }
+]
