@@ -2384,13 +2384,9 @@ async function submitAuth(){
     if (authMode === "register" && d.firstAdmin) toast("你是第一个账号，已获得管理员权限");
     loadVoices(); checkHealth();
   } catch(e){
-    if (STATIC_DEMO && !API_BASE){
-      authError("这个页面还没接后端服务；需要管理员先配置后端地址才能登录");
-      return;
-    }
-    /* 网络层失败才给「连不上后端」的说法；4xx/5xx 的 detail 原样展示 */
+    /* 登录只跟后端是否可达有关：连不上就说连不上，不再提任何地址配置 */
     const net = /Failed to fetch|NetworkError|Load failed|connection/i.test(e.message || "");
-    authError(net ? "连不上后端服务：请确认后端已启动、地址正确" : e.message);
+    authError(net ? "登录失败：连不上后端服务" : e.message);
   } finally {
     btn.disabled = false;
   }
