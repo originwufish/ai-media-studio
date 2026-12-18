@@ -2386,7 +2386,8 @@ async function submitAuth(){
   } catch(e){
     /* 登录只跟后端是否可达有关：连不上就说连不上，不再提任何地址配置 */
     const net = /Failed to fetch|NetworkError|Load failed|connection/i.test(e.message || "");
-    authError(net ? "登录失败：连不上后端服务" : e.message);
+    if (!API_BASE) authError("登录失败：当前站点没有运行后端服务（这里是纯静态托管的前端）");
+    else authError(net ? "登录失败：连不上后端服务" : e.message);
   } finally {
     btn.disabled = false;
   }
