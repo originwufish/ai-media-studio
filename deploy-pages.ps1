@@ -28,6 +28,16 @@ if (-not (Test-Path $git)) { $git = "git" }
 
 if (-not $Token) { throw "缺少 Token：请传 -Token 或设置环境变量 GITHUB_TOKEN" }
 
+# ── 0. 导出静态配置（Workflow 清单 + 节点映射，无后端时设置页也要能显示）──
+$py = "python"
+if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+  $py = "C:\Users\28572\AppData\Local\Python\pythoncore-3.14-64\python.exe"
+}
+try {
+  & $py (Join-Path $root "scripts\gen-static-settings.py")
+  if ($LASTEXITCODE -ne 0) { Write-Warning "静态配置导出失败，Pages 设置页可能缺 workflow 清单" }
+} catch { Write-Warning "静态配置导出跳过：$_" }
+
 # ── 1. 构建 ────────────────────────────────────────────────
 Push-Location $fe
 try {

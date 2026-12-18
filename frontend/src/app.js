@@ -2138,7 +2138,29 @@ loadAudioExamples();
 
 /* ── 设置 ── */
 let settingsCache = null;
+/* 无后端时的设置页数据来源：构建时由 scripts/gen-static-settings.py 写进 public/static/settings.json */
+let _STATIC_SETTINGS = null;
+async function staticSettings(){
+  if (_STATIC_SETTINGS) return _STATIC_SETTINGS;
+  const r = await fetch(asset("settings.json"), { cache: "no-store" });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  _STATIC_SETTINGS = await r.json();
+  return _STATIC_SETTINGS;
+}
+
 async function loadSettings(){
+  if (STATIC_DEMO && !API_BASE){                 /* 无后端：读打包好的静态配置 */
+    try {
+      const d = await staticSettings();
+      settingsCache = d;
+      $("cfg-ch").value = d.comfyui_host || "";
+      $("cfg-cp").value = d.comfyui_port || "";
+      $("cfg-th").value = d.tts_host || "";
+      $("cfg-tp").value = d.tts_port || "";
+      renderNodeMaps(d.workflows || {});
+    } catch(e){ renderNodeMaps({}); }
+    return;
+  }
   try {
     const d = await api("/api/config");
     settingsCache = d;
@@ -2233,6 +2255,21 @@ const WF_CREDITS = {
 async function loadWfList(){
   const tbody = $("wf-tbody");
   if (!tbody) return;
+  if (STATIC_DEMO && !API_BASE){                 /* 无后端：用随包附带的 6 个预置文件 */
+    try {
+      const d = await staticSettings();
+      const list = d.files || [];
+      if (!list.length){ tbody.innerHTML = `<tr><td colspan="3" style="color:var(--ink-3)">没有随包附带的 workflow 文件</td></tr>`; return; }
+      tbody.innerHTML = list.map(w => `<tr>
+        <td>${esc(w.name)}${WF_CREDITS[w.name] ? `<span class="wf-credit">${esc(WF_CREDITS[w.name])}</span>` : ""}</td>
+        <td style="color:var(--ink-3);font:11.5px/1 var(--mono)">${Math.round((w.size||0)/1024)} KB</td>
+        <td style="text-align:right"><span class="hint">随包附带</span></td>
+      </tr>`).join("");
+    } catch(e){
+      tbody.innerHTML = `<tr><td colspan="3" style="color:var(--ink-3)">静态配置读取失败：${esc(e.message)}</td></tr>`;
+    }
+    return;
+  }
   try {
     const d = await api("/api/workflows");
     const list = d.workflows || d || [];
