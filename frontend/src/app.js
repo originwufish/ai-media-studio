@@ -101,8 +101,8 @@ function toast(msg, ok = true){
   setTimeout(() => d.remove(), 3600);
 }
 async function api(url, opts = {}){
-  if (STATIC_DEMO){
-    const e = new Error("演示站只提供词库与示例浏览，生成请本地部署后端");
+  if (STATIC_DEMO && !API_BASE){
+    const e = new Error("生成功能需要后端：设置里的「后端地址」还空着，本页只能浏览示例");
     e.staticDemo = true;
     throw e;
   }
@@ -2351,6 +2351,55 @@ function applyRole(){
   }
 }
 
+/* ═══ 纯静态托管（GitHub Pages）自带账号体系：登录注册完全不依赖后端 ═══
+ * 只在「静态托管 + 没配后端地址」时启用；账号存在本浏览器，角色/审批/停用/删除同后端一致。
+ * 只有生成功能需要后端。配了后端地址后自动切回后端账号体系。 */
+const LOCAL_AUTH = !!AMS.staticDemo && !API_BASE;
+const LU_KEY = "ams.localUsers", LS_KEY = "ams.localSession";
+function luAll(){ try { return JSON.parse(localStorage.getItem(LU_KEY) || "[]"); } catch(e){ return []; } }
+function luSave(list){ try { localStorage.setItem(LU_KEY, JSON.stringify(list)); } catch(e){} }
+function luSalt(){ return Math.random().toString(36).slice(2,10) + Date.now().toString(36); }
+async function luHash(pw, salt){
+  const data = new TextEncoder().encode(salt + ":" + pw);
+  const buf = await crypto.subtle.digest("SHA-256", data);
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2,"0")).join("");
+}
+function luSession(){ try { return JSON.parse(localStorage.getItem(LS_KEY) || "null"); } catch(e){ return null; } }
+function luSetSession(s){
+  try { if (s) localStorage.setItem(LS_KEY, JSON.stringify(s)); else localStorage.removeItem(LS_KEY); } catch(e){}
+}
+function luPublic(u){ return { id: u.id, username: u.username, role: u.role, status: u.status, created: u.created }; }
+function luCurrent(){
+  const s = luSession(); if (!s) return null;
+  const u = luAll().find(x => x.id === s.id);
+  return u && u.status === "active" ? luPublic(u) : null;
+}
+async function luRegister(name, pw){
+  const list = luAll();
+  if (list.some(u => u.username.toLowerCase() === name.toLowerCase())) throw new Error("这个账号已经有人用了");
+  const salt = luSalt(), first = list.length === 0;
+  const u = {
+    id: list.reduce((m, x) => Math.max(m, x.id), 0) + 1, username: name, salt,
+    pw: await luHash(pw, salt), role: first ? "admin" : "user",
+    status: first ? "active" : "pending", created: Math.floor(Date.now() / 1000),
+  };
+  list.push(u); luSave(list);
+  return { user: luPublic(u), firstAdmin: first, pending: !first };
+}
+async function luLogin(name, pw){
+  const u = luAll().find(x => x.username.toLowerCase() === name.toLowerCase());
+  if (!u) throw new Error("账号或密码不对");
+  if (u.status === "pending") throw new Error("账号还在等管理员审批，通过后即可登录");
+  if (u.status === "rejected") throw new Error("这个账号已被停用或拒绝");
+  if (await luHash(pw, u.salt) !== u.pw) throw new Error("账号或密码不对");
+  luSetSession({ id: u.id, at: Date.now() });
+  return luPublic(u);
+}
+function luUsersPayload(){
+  const list = luAll().map(luPublic);
+  return { users: list, pending: list.filter(u => u.status === "pending").length, mailReady: false, adminEmail: "" };
+}
+
 async function submitAuth(){
   const u = $("auth-user").value.trim();
   const p = $("auth-pass").value;
@@ -2358,6 +2407,32 @@ async function submitAuth(){
   if (p.length < 6){ authError("密码至少 6 位"); return; }
   const btn = $("auth-submit");
   btn.disabled = true; authError("");
+  if (LOCAL_AUTH){                              /* 静态托管：账号体系在浏览器本地，跟后端无关 */
+    try {
+      if (authMode === "register"){
+        const r = await luRegister(u, p);
+        if (r.pending){
+          $("auth-pass").value = "";
+          authInfo("注册申请已提交，等管理员在「账号管理」里通过后即可登录");
+          authMode = "login";
+          return;
+        }
+        CURRENT_USER = r.user;
+        closeAuthGate(); applyRole(); $("auth-pass").value = "";
+        toast(`注册成功，欢迎 ${CURRENT_USER.username}`);
+        if (r.firstAdmin) toast("你是第一个账号，已获得管理员权限");
+        return;
+      }
+      CURRENT_USER = await luLogin(u, p);
+      closeAuthGate(); applyRole(); $("auth-pass").value = "";
+      toast(`欢迎回来，${CURRENT_USER.username}`);
+    } catch(e){
+      authError(e.message);
+    } finally {
+      btn.disabled = false;
+    }
+    return;
+  }
   try {
     const r = await fetch(authUrl("/api/auth/" + authMode), {
       method: "POST", credentials: CRED,
@@ -2394,6 +2469,12 @@ async function submitAuth(){
 }
 
 async function checkAuth(){
+  if (LOCAL_AUTH){                               // 静态托管：会话在本地，永不请求后端
+    CURRENT_USER = luCurrent();
+    applyRole();
+    if (!CURRENT_USER) openAuthGate("login");
+    return;
+  }
   if (STATIC_DEMO){                              // 静态站还没填后端：闸门照常弹，但先选好入口显隐
     applyRole();
     openAuthGate("login");
@@ -2431,6 +2512,11 @@ function fmtDay(ts){
 async function loadUsers(){
   const tbody = $("user-tbody");
   if (!tbody) return;
+  if (LOCAL_AUTH){                               /* 静态托管：账号在本浏览器 */
+    USER_DATA = luUsersPayload();
+    renderUsers();
+    return;
+  }
   try {
     USER_DATA = await api("/api/auth/users");
     renderUsers();
@@ -2493,7 +2579,9 @@ function renderUsers(){
   const pend = all.filter(u => u.status === "pending").length;
   const hint = $("user-hint");
   if (hint){
-    if (pend && !d.mailReady)
+    if (LOCAL_AUTH)
+      hint.textContent = "账号保存在这个浏览器里：第一个注册的账号是管理员，其余账号由管理员审批后才能登录。配了后端地址后会自动改用后端的账号库。";
+    else if (pend && !d.mailReady)
       hint.textContent = `有 ${pend} 个待审核账号。SMTP 未配置（AMS_SMTP_USER / AMS_SMTP_PASS），审批邮件没发出去，请在此页直接处理。`;
     else if (pend)
       hint.textContent = `有 ${pend} 个待审核账号，审批邮件已发到 ${d.adminEmail}，也可以在这里直接处理。`;
@@ -2509,6 +2597,34 @@ function renderUsers(){
         && !confirm(`停用「${name}」？停用后无法登录，可在同一行点「通过」恢复。`)) return;
     b.disabled = true;
     try {
+      if (LOCAL_AUTH){
+        const id = Number(b.dataset.uid);
+        const list = luAll();
+        const me = CURRENT_USER && CURRENT_USER.id;
+        const target = list.find(x => x.id === id);
+        if (!target) throw new Error("账号不存在");
+        if (act === "delete"){
+          if (id === me) throw new Error("不能删除自己");
+          if (target.role === "admin" && list.filter(x => x.role === "admin" && x.status === "active").length <= 1)
+            throw new Error("系统至少保留一个管理员");
+          luSave(list.filter(x => x.id !== id));
+          const s = luSession();
+          if (s && s.id === id) luSetSession(null);
+          toast(`已删除「${name}」`);
+        } else if (act === "role"){
+          target.role = b.dataset.role;
+          luSave(list);
+          toast("角色已更新");
+        } else {
+          target.status = act === "approve" ? "active" : "rejected";
+          luSave(list);
+          toast(act === "approve" ? "已通过，对方现在可以登录" : "已拒绝/停用");
+        }
+        if (CURRENT_USER && id === CURRENT_USER.id) CURRENT_USER = luCurrent();
+        applyRole();
+        loadUsers();
+        return;
+      }
       if (act === "role"){
         await api(`/api/auth/users/${b.dataset.uid}/role`, {
           method: "POST", headers: { "Content-Type": "application/json" },
@@ -2550,6 +2666,12 @@ function renderUsers(){
   });
   const lo = $("logout-btn");
   if (lo) lo.addEventListener("click", async () => {
+    if (LOCAL_AUTH){                              /* 静态托管：只清本地会话 */
+      luSetSession(null);
+      CURRENT_USER = null;
+      location.reload();
+      return;
+    }
     try {
       await fetch(authUrl("/api/auth/logout"), { method: "POST", credentials: CRED, headers: withAuthHeaders() });
     } catch(e){}
